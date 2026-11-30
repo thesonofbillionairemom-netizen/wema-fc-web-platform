@@ -1,0 +1,121 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // 1. Default deny across the entire bucket (blocks private admin docs, backups, and unapproved paths)
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Trusted Server-Controlled Identity & Role Helpers
+    // Never trust client-supplied metadata (e.g. request.resource.metadata.role) for authorization.
+    function isVerifiedAuth() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.get('revoked', false) != true
+        && !(request.auth.token.get('role', '') in ['revoked', 'suspended', 'none']);
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedAuth() && (
+        request.auth.token.get('role', '') in ['superadmin', 'super_admin']
+        || request.auth.token.get('superadmin', false) == true
+        || request.auth.token.email == 'thesonofbillionairemom@gmail.com'
+      );
+    }
+
+    function isAdminOrSuperAdmin() {
+      return isVerifiedAuth() && (
+        isSuperAdmin()
+        || request.auth.token.get('role', '') in ['admin', 'club_admin']
+        || request.auth.token.get('admin', false) == true
+      );
+    }
+
+    // 3. Approved Club Media Folders & Payload Validation
+    function isApprovedMediaFolder(folder) {
+      return folder in [
+        'branding',
+        'teams',
+        'players',
+        'trophies',
+        'history',
+        'matches',
+        'news',
+        'community'
+      ];
+    }
+
+    function isPubliclyPublishedMedia() {
+      return resource != null
+        && resource.metadata != null
+        && resource.metadata.get('visibility', 'private') == 'public';
+    }
+
+    function isValidMediaFileName(fileName) {
+      return fileName is string
+        && fileName.size() >= 3
+        && fileName.size() <= 220
+        && fileName.matches('^[a-zA-Z0-9._-]+$');
+    }
+
+    function isValidImagePayload() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType != null
+        && request.resource.contentType.matches('image/(jpeg|png|webp|avif)')
+        && request.resource.metadata != null
+        && request.resource.metadata.get('visibility', 'private') in ['public', 'private'];
+    }
+
+    // 4. Structured Public/Managed WEMA FC Media Paths
+    // Paths: /media/branding/, /media/teams/, /media/players/, /media/trophies/,
+    //        /media/history/, /media/matches/, /media/news/, /media/community/
+    match /media/{folder}/{fileName} {
+      // Unauthenticated visitors may read ONLY published public media; unpublished/draft media is admin-only
+      allow get: if isApprovedMediaFolder(folder)
+        && (isPubliclyPublishedMedia() || isAdminOrSuperAdmin());
+
+      // Directory enumeration is restricted to verified administrators only
+      allow list: if isApprovedMediaFolder(folder) && isAdminOrSuperAdmin();
+
+      // Only verified admins or superadmins may upload validated image files
+      allow create: if isApprovedMediaFolder(folder)
+        && isAdminOrSuperAdmin()
+        && isValidMediaFileName(fileName)
+        && isValidImagePayload()
+        && request.resource.metadata.uploadedBy == request.auth.uid;
+
+      // Only verified admins or superadmins may update image metadata/assets
+      allow update: if isApprovedMediaFolder(folder)
+        && isAdminOrSuperAdmin()
+        && isValidMediaFileName(fileName)
+        && isValidImagePayload();
+
+      // Only verified admins or superadmins may delete media objects
+      allow delete: if isApprovedMediaFolder(folder)
+        && isAdminOrSuperAdmin();
+    }
+
+    // 5. Legacy WEMA FC Media Prefix (Preserved for backwards compatibility with earlier uploads)
+    match /wema-fc/media/{category}/{fileName} {
+      allow get: if isPubliclyPublishedMedia() || isAdminOrSuperAdmin();
+      allow list: if isAdminOrSuperAdmin();
+      allow create: if isAdminOrSuperAdmin()
+        && category.size() >= 2 && category.size() <= 80
+        && category.matches('^[a-z0-9-]+$')
+        && isValidMediaFileName(fileName)
+        && isValidImagePayload()
+        && request.resource.metadata.uploadedBy == request.auth.uid;
+      allow update: if isAdminOrSuperAdmin()
+        && isValidMediaFileName(fileName)
+        && isValidImagePayload();
+      allow delete: if isAdminOrSuperAdmin();
+    }
+
+    // 6. Private Administrative Documents & Archives (Never publicly readable)
+    match /admin/{allPaths=**} {
+      allow read, write: if isAdminOrSuperAdmin();
+    }
+  }
+}

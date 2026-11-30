@@ -1,0 +1,764 @@
+{
+  "entities": {
+    "PlatformOwnership": {
+      "title": "PlatformOwnership",
+      "description": "Immutable permanent platform owner lock establishing the original creator as WEMA FC Super Administrator.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "ownerDisplayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "immutableLock": {
+          "type": "boolean"
+        },
+        "recoveryStrategy": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "establishedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerUid", "ownerEmail", "ownerDisplayName", "immutableLock", "establishedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Role-based and granular permission record assigning WEMA FC administrative permissions to a verified Firebase Auth user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "club_admin", "content_editor", "custom"]
+        },
+        "customRoleId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "customRoleName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["active", "suspended", "revoked"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "permissions": {
+          "type": "object"
+        },
+        "invitedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "acceptedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CustomRole": {
+      "title": "CustomRole",
+      "description": "Reusable custom permission template (e.g., Media Manager, Team Manager, Club Historian) created by the Super Administrator.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "permissions": {
+          "type": "object"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "permissions", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AdminInvitation": {
+      "title": "AdminInvitation",
+      "description": "Email-matched invitation issued by the Super Administrator allowing an invited official to accept access with their own Google account.",
+      "type": "object",
+      "properties": {
+        "invitedEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "invitedEmailLower": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["club_admin", "content_editor", "custom"]
+        },
+        "customRoleId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "customRoleName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "permissions": {
+          "type": "object"
+        },
+        "inviteToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "revoked"]
+        },
+        "invitedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "invitedByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "acceptedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "invitedEmail",
+        "invitedEmailLower",
+        "displayName",
+        "role",
+        "permissions",
+        "inviteToken",
+        "status",
+        "invitedByUid",
+        "invitedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClubSettings": {
+      "title": "ClubSettings",
+      "description": "Official WEMA FC identity settings, homepage appearance layout, draft configuration, and approval policy controls.",
+      "type": "object",
+      "properties": {
+        "officialName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "primaryTagline": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "secondaryIdentity": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "location": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "establishedYear": {
+          "type": "number"
+        },
+        "heroMediaId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "logoMediaId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "heroDescription": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "heroPrimaryCtaLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "heroSecondaryCtaLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "galleryLayout": {
+          "type": "string",
+          "enum": ["grid-3", "grid-2", "editorial"]
+        },
+        "featuredTrophiesLimit": {
+          "type": "number"
+        },
+        "featuredPlayersLimit": {
+          "type": "number"
+        },
+        "announcementBanner": {
+          "type": "object"
+        },
+        "homepageSections": {
+          "type": "array"
+        },
+        "navigationLabels": {
+          "type": "object"
+        },
+        "approvalPolicies": {
+          "type": "object"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["officialName", "primaryTagline", "secondaryIdentity", "location", "establishedYear", "updatedBy", "updatedAt"]
+    },
+    "ChangeRequest": {
+      "title": "ChangeRequest",
+      "description": "Approval workflow entry for sensitive homepage layout, branding, or editorial updates.",
+      "type": "object",
+      "properties": {
+        "targetType": {
+          "type": "string",
+          "enum": ["homepage_design", "club_branding", "history", "trophy", "squad", "news", "media"]
+        },
+        "targetCollection": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "targetRecordId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 500
+        },
+        "previousSnapshot": {
+          "type": "string",
+          "maxLength": 12000
+        },
+        "proposedSnapshot": {
+          "type": "string",
+          "maxLength": 12000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "pending_review", "approved", "published", "rejected", "archived"]
+        },
+        "requestedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "requestedByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "reviewedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reviewedByEmail": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "reviewNotes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "targetType",
+        "targetCollection",
+        "targetRecordId",
+        "title",
+        "summary",
+        "status",
+        "requestedByUid",
+        "requestedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Trophy": {
+      "title": "Trophy",
+      "description": "WEMA FC trophy and honours archive record, supporting editable 2026 honours awaiting official confirmation.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "competitionName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "seasonYear": { "type": "string", "minLength": 4, "maxLength": 16, "pattern": "^[0-9]{4}(-[0-9]{2,4})?$" },
+        "achievement": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "description": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "historicalContext": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "confirmationStatus": { "type": "string", "enum": ["verified", "awaiting_confirmation"] },
+        "status": { "type": "string", "enum": ["draft", "pending_review", "approved", "published", "rejected", "archived"] },
+        "mediaId": { "type": "string", "maxLength": 128 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "competitionName", "seasonYear", "achievement", "description", "historicalContext", "confirmationStatus", "status", "authorId", "createdAt", "updatedAt"]
+    },
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "Centralized WEMA FC media asset metadata, focal positioning, consent governance, usage tracking, and publication status.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Homepage hero",
+            "Club identity and logo",
+            "Players and team portraits",
+            "Coaching staff",
+            "Club management",
+            "Trophy cabinet",
+            "Historical photographs",
+            "Matches and matchday photographs",
+            "Training sessions",
+            "Fixtures and competitions",
+            "News and announcements",
+            "Supporters and community",
+            "Sponsors and partners",
+            "Other club media"
+          ]
+        },
+        "storagePath": { "type": "string", "minLength": 12, "maxLength": 500, "pattern": "^((media/(branding|teams|players|trophies|history|matches|news|community))|(wema-fc/media/[a-z0-9\\-]+))/[a-zA-Z0-9._\\-]+$" },
+        "url": { "type": "string", "minLength": 8, "maxLength": 2000, "pattern": "^(https?://|/[^/]).*" },
+        "altText": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "caption": { "type": "string", "maxLength": 300 },
+        "photoDate": { "type": "string", "maxLength": 40 },
+        "assignedSection": { "type": "string", "maxLength": 80 },
+        "focalX": { "type": "number" },
+        "focalY": { "type": "number" },
+        "cropAspect": { "type": "string", "enum": ["16:9", "4:3", "1:1", "3:4"] },
+        "consentVerified": { "type": "boolean" },
+        "minorConsentConfirmed": { "type": "boolean" },
+        "consentNotes": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["draft", "pending_review", "approved", "published", "rejected", "archived"] },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "url", "altText", "focalX", "focalY", "cropAspect", "status", "uploadedBy", "createdAt", "updatedAt"]
+    },
+    "MediaVersion": {
+      "title": "MediaVersion",
+      "description": "Historical snapshot of a previous WEMA FC media asset preserved during image replacement.",
+      "type": "object",
+      "properties": {
+        "previousUrl": { "type": "string", "minLength": 8, "maxLength": 2000, "pattern": "^(https?://|/[^/]).*" },
+        "previousStoragePath": { "type": "string", "minLength": 12, "maxLength": 500, "pattern": "^((media/(branding|teams|players|trophies|history|matches|news|community))|(wema-fc/media/[a-z0-9\\-]+))/[a-zA-Z0-9._\\-]+$" },
+        "previousAltText": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "replacedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "replacedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["previousUrl", "previousAltText", "replacedBy", "replacedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable accountability record of administrative actions, diffs, and approval status.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "actorRole": { "type": "string", "maxLength": 60 },
+        "action": {
+          "type": "string",
+          "enum": [
+            "create",
+            "update",
+            "publish",
+            "unpublish",
+            "archive",
+            "restore",
+            "replace_media",
+            "role_change",
+            "invite_created",
+            "invite_accepted",
+            "invite_revoked",
+            "admin_suspended",
+            "admin_reactivated",
+            "admin_revoked",
+            "custom_role_change",
+            "approval_decision",
+            "design_publish",
+            "data_export"
+          ]
+        },
+        "collectionName": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "previousValue": { "type": "string", "maxLength": 2000 },
+        "newValue": { "type": "string", "maxLength": 2000 },
+        "approvalStatus": { "type": "string", "maxLength": 40 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "collectionName", "recordId", "summary", "timestamp"]
+    },
+    "SecurityEvent": {
+      "title": "SecurityEvent",
+      "description": "Immutable security and access history log visible only to the Super Administrator.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "owner_initialized",
+            "admin_sign_in",
+            "unauthorized_access_attempt",
+            "reauthentication_verified",
+            "invite_issued",
+            "invite_accepted",
+            "invite_revoked",
+            "admin_suspended",
+            "admin_reactivated",
+            "admin_revoked",
+            "permission_matrix_updated",
+            "backup_exported"
+          ]
+        },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "details": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "eventType", "severity", "details", "timestamp"]
+    },
+    "Player": {
+      "title": "Player",
+      "description": "Publicly safe WEMA FC squad member profile excluding sensitive personal details or minor PII.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "position": { "type": "string", "enum": ["Goalkeeper", "Defender", "Midfielder", "Forward"] },
+        "squadNumber": { "type": "number" },
+        "teamName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "seasonYear": { "type": "string", "minLength": 4, "maxLength": 16, "pattern": "^[0-9]{4}(-[0-9]{2,4})?$" },
+        "nationality": { "type": "string", "maxLength": 80 },
+        "squadStatus": { "type": "string", "enum": ["Active", "Youth / Academy", "Injured", "Loan", "Alumni", "Awaiting Confirmation"] },
+        "biography": { "type": "string", "maxLength": 2000 },
+        "careerHistory": { "type": "string", "maxLength": 2000 },
+        "appearances": { "type": "number" },
+        "goals": { "type": "number" },
+        "assists": { "type": "number" },
+        "cleanSheets": { "type": "number" },
+        "confirmationStatus": { "type": "string", "enum": ["verified", "awaiting_confirmation"] },
+        "mediaId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["draft", "pending_review", "approved", "published", "rejected", "archived"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "position", "teamName", "seasonYear", "status", "authorId", "createdAt", "updatedAt"]
+    },
+    "HallOfFameEntry": {
+      "title": "HallOfFameEntry",
+      "description": "WEMA FC Hall of Fame celebrating former players, coaches, and historical club figures.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "roleOrPosition": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "yearsAssociated": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "careerHighlights": { "type": "string", "maxLength": 2000 },
+        "contributions": { "type": "string", "maxLength": 2000 },
+        "biography": { "type": "string", "maxLength": 2000 },
+        "mediaId": { "type": "string", "maxLength": 128 },
+        "galleryMediaIds": { "type": "array" },
+        "confirmationStatus": { "type": "string", "enum": ["verified", "awaiting_confirmation"] },
+        "status": { "type": "string", "enum": ["draft", "pending_review", "approved", "published", "rejected", "archived"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "roleOrPosition", "yearsAssociated", "confirmationStatus", "status", "authorId", "createdAt", "updatedAt"]
+    },
+    "HistoryMilestone": {
+      "title": "HistoryMilestone",
+      "description": "Chronological WEMA FC history timeline entry starting from 2010.",
+      "type": "object",
+      "properties": {
+        "year": { "type": "string", "minLength": 4, "maxLength": 16, "pattern": "^[0-9]{4}(-[0-9]{2,4})?$" },
+        "dateLabel": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "story": { "type": "string", "minLength": 5, "maxLength": 4000 },
+        "achievementSummary": { "type": "string", "maxLength": 300 },
+        "mediaId": { "type": "string", "maxLength": 128 },
+        "confirmationStatus": { "type": "string", "enum": ["verified", "awaiting_confirmation"] },
+        "displayOrder": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "pending_review", "approved", "published", "rejected", "archived"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["year", "dateLabel", "title", "story", "confirmationStatus", "status", "authorId", "createdAt", "updatedAt"]
+    },
+    "Lineup": {
+      "title": "Lineup",
+      "description": "Tactical WEMA FC football lineup for current squad, historical squads, legendary teams, or individual matches.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "lineupType": { "type": "string", "enum": ["current", "historical", "legendary", "match"] },
+        "formation": { "type": "string", "enum": ["4-3-3", "4-4-2", "4-2-3-1"] },
+        "seasonYear": { "type": "string", "minLength": 4, "maxLength": 16, "pattern": "^[0-9]{4}(-[0-9]{2,4})?$" },
+        "matchDate": { "type": "string", "maxLength": 40 },
+        "opponent": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "slots": { "type": "array" },
+        "confirmationStatus": { "type": "string", "enum": ["verified", "awaiting_confirmation"] },
+        "status": { "type": "string", "enum": ["draft", "pending_review", "approved", "published", "rejected", "archived"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "lineupType", "formation", "seasonYear", "slots", "confirmationStatus", "status", "authorId", "createdAt", "updatedAt"]
+    },
+    "Fixture": {
+      "title": "Fixture",
+      "description": "Verified WEMA FC fixture or match result with explicit match state.",
+      "type": "object",
+      "properties": {
+        "competitionName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "opponent": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "venue": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "isHome": { "type": "boolean" },
+        "matchDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "seasonYear": { "type": "string", "maxLength": 16 },
+        "matchState": { "type": "string", "enum": ["scheduled", "completed", "postponed", "cancelled"] },
+        "wemaScore": { "type": "number" },
+        "opponentScore": { "type": "number" },
+        "matchReport": { "type": "string", "maxLength": 4000 },
+        "mediaId": { "type": "string", "maxLength": 128 },
+        "galleryMediaIds": { "type": "array" },
+        "lineupId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["draft", "pending_review", "approved", "published", "rejected", "archived"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["competitionName", "opponent", "venue", "isHome", "matchDate", "matchState", "status", "authorId", "createdAt", "updatedAt"]
+    },
+    "NewsArticle": {
+      "title": "NewsArticle",
+      "description": "Official WEMA FC club news, announcement, match report, or community story.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 180, "pattern": "^[a-z0-9\\-]+$" },
+        "category": { "type": "string", "enum": ["Announcement", "Match Report", "Club Update", "Community Story"] },
+        "excerpt": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "body": { "type": "string", "minLength": 10, "maxLength": 12000 },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "featured": { "type": "boolean" },
+        "mediaId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["draft", "pending_review", "approved", "published", "rejected", "archived"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "slug", "category", "excerpt", "body", "authorName", "featured", "status", "authorId", "createdAt", "updatedAt"]
+    },
+    "ContactSubmission": {
+      "title": "ContactSubmission",
+      "description": "Public supporter, partnership, club archive, or photo consent/removal enquiry sent to WEMA FC administrators.",
+      "type": "object",
+      "properties": {
+        "senderName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "senderEmail": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "category": { "type": "string", "enum": ["General Enquiry", "Partnership & Sponsorship", "Club History & Photos", "Photo Consent / Removal Request", "Fixtures & Trials"] },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["new", "reviewed", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderName", "senderEmail", "category", "subject", "message", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/platformOwnership/{docId}": {
+      "schema": { "$ref": "#/entities/PlatformOwnership" },
+      "description": "Permanent immutable Super Administrator ownership lock."
+    },
+    "/adminRoles/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Authorized WEMA FC administrators, delegated officials, and granular permissions keyed by Firebase Auth UID."
+    },
+    "/customRoles/{roleId}": {
+      "schema": { "$ref": "#/entities/CustomRole" },
+      "description": "Custom permission role definitions created by the Super Administrator."
+    },
+    "/adminInvitations/{inviteId}": {
+      "schema": { "$ref": "#/entities/AdminInvitation" },
+      "description": "Email-matched delegated administrator invitations."
+    },
+    "/clubSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/ClubSettings" },
+      "description": "Public club settings ('main') and admin-only draft appearance configuration ('draft')."
+    },
+    "/changeRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ChangeRequest" },
+      "description": "Approval workflow requests for sensitive homepage design, branding, and content updates."
+    },
+    "/trophies/{trophyId}": {
+      "schema": { "$ref": "#/entities/Trophy" },
+      "description": "Official trophy cabinet records including editable 2026 honours."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaItem" },
+      "description": "Centralized media metadata, focal coordinates, consent state, and publication state."
+    },
+    "/media/{mediaId}/versions/{versionId}": {
+      "schema": { "$ref": "#/entities/MediaVersion" },
+      "description": "Preserved previous versions of replaced club media assets."
+    },
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/Player" },
+      "description": "Publicly safe WEMA FC squad and player profiles."
+    },
+    "/hallOfFame/{legendId}": {
+      "schema": { "$ref": "#/entities/HallOfFameEntry" },
+      "description": "WEMA FC Hall of Fame legends and club contributors."
+    },
+    "/historyMilestones/{milestoneId}": {
+      "schema": { "$ref": "#/entities/HistoryMilestone" },
+      "description": "Chronological club heritage timeline entries from 2010 onwards."
+    },
+    "/lineups/{lineupId}": {
+      "schema": { "$ref": "#/entities/Lineup" },
+      "description": "Tactical formation lineups for current, historical, legendary, and match squads."
+    },
+    "/fixtures/{fixtureId}": {
+      "schema": { "$ref": "#/entities/Fixture" },
+      "description": "Verified WEMA FC fixtures and match results."
+    },
+    "/news/{articleId}": {
+      "schema": { "$ref": "#/entities/NewsArticle" },
+      "description": "Official WEMA FC news articles and announcements."
+    },
+    "/contactSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/ContactSubmission" },
+      "description": "Private enquiries and photo consent/removal requests readable only by authorized administrators."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only administrative audit trail with before/after diffs."
+    },
+    "/securityEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/SecurityEvent" },
+      "description": "Append-only security event log for owner verification, invitations, suspensions, and revocations."
+    }
+  }
+}

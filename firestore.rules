@@ -1,0 +1,1236 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Identity, Ownership & Permission Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isVerifiedUser() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string;
+    }
+
+    function ownershipPath() {
+      return /databases/$(database)/documents/platformOwnership/owner;
+    }
+
+    function adminRolePath(uid) {
+      return /databases/$(database)/documents/adminRoles/$(uid);
+    }
+
+    function hasOwnershipDoc() {
+      return exists(ownershipPath());
+    }
+
+    function isOwner() {
+      return isVerifiedUser()
+        && hasOwnershipDoc()
+        && get(ownershipPath()).data.ownerUid == request.auth.uid;
+    }
+
+    function hasActiveRole() {
+      return isVerifiedUser()
+        && exists(adminRolePath(request.auth.uid))
+        && get(adminRolePath(request.auth.uid)).data.active == true
+        && (!('accountStatus' in get(adminRolePath(request.auth.uid)).data)
+            || get(adminRolePath(request.auth.uid)).data.accountStatus == 'active');
+    }
+
+    function isExistingSuperAdminDoc() {
+      return hasActiveRole()
+        && get(adminRolePath(request.auth.uid)).data.role == 'super_admin';
+    }
+
+    function isSuperAdmin() {
+      return isOwner()
+        || (!hasOwnershipDoc() && isExistingSuperAdminDoc());
+    }
+
+    function isActiveAdmin() {
+      return isSuperAdmin() || hasActiveRole();
+    }
+
+    function hasPermission(perm) {
+      return isSuperAdmin()
+        || (hasActiveRole()
+          && ('permissions' in get(adminRolePath(request.auth.uid)).data)
+          && get(adminRolePath(request.auth.uid)).data.permissions is map
+          && (perm in get(adminRolePath(request.auth.uid)).data.permissions)
+          && get(adminRolePath(request.auth.uid)).data.permissions[perm] == true);
+    }
+
+    function canApproveChanges() {
+      return isSuperAdmin()
+        || hasPermission('approveChanges')
+        || (hasActiveRole() && get(adminRolePath(request.auth.uid)).data.role == 'club_admin');
+    }
+
+    function canEditAnyContent() {
+      return canApproveChanges()
+        || hasPermission('editHomepage')
+        || hasPermission('changeAppearance')
+        || hasPermission('manageBranding')
+        || hasPermission('manageMedia')
+        || hasPermission('managePlayers')
+        || hasPermission('manageLegends')
+        || hasPermission('manageLineups')
+        || hasPermission('manageTrophies')
+        || hasPermission('editHistory')
+        || hasPermission('manageFixtures')
+        || hasPermission('publishNews')
+        || hasPermission('managePages')
+        || hasPermission('manageSponsors')
+        || hasPermission('manageCommunity');
+    }
+
+    function isValidPermissionsMap(perms) {
+      return perms is map
+        && perms.keys().hasOnly([
+          'viewDashboard',
+          'editHomepage',
+          'changeAppearance',
+          'manageBranding',
+          'manageMedia',
+          'managePlayers',
+          'manageLegends',
+          'manageLineups',
+          'manageTrophies',
+          'editHistory',
+          'manageFixtures',
+          'publishNews',
+          'manageSponsors',
+          'manageCommunity',
+          'managePages',
+          'viewAnalytics',
+          'manageAdmins',
+          'viewAuditLogs',
+          'exportData',
+          'restoreArchived',
+          'approveChanges'
+        ]);
+    }
+
+    function isValidStatus(status) {
+      return status in ['draft', 'pending_review', 'approved', 'published', 'rejected', 'archived'];
+    }
+
+    // 3. Entity Validation Blueprints (Synchronized with firebase-blueprint.json)
+    function isValidPlatformOwnership(data) {
+      return data.keys().hasAll(['ownerUid', 'ownerEmail', 'ownerDisplayName', 'immutableLock', 'establishedAt'])
+        && data.keys().hasOnly(['ownerUid', 'ownerEmail', 'ownerDisplayName', 'immutableLock', 'recoveryStrategy', 'establishedAt'])
+        && isValidId(data.ownerUid)
+        && data.ownerEmail is string && data.ownerEmail.size() >= 5 && data.ownerEmail.size() <= 200
+        && data.ownerDisplayName is string && data.ownerDisplayName.size() >= 1 && data.ownerDisplayName.size() <= 120
+        && data.immutableLock == true
+        && (!('recoveryStrategy' in data) || (data.recoveryStrategy is string && data.recoveryStrategy.size() <= 500))
+        && data.establishedAt is timestamp;
+    }
+
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'customRoleId', 'customRoleName',
+          'accountStatus', 'active', 'permissions', 'invitedBy', 'inviteId',
+          'acceptedAt', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['super_admin', 'club_admin', 'content_editor', 'custom']
+        && (!('customRoleId' in data) || (data.customRoleId is string && data.customRoleId.size() <= 128))
+        && (!('customRoleName' in data) || (data.customRoleName is string && data.customRoleName.size() <= 80))
+        && (!('accountStatus' in data) || data.accountStatus in ['active', 'suspended', 'revoked'])
+        && data.active is bool
+        && (!('permissions' in data) || isValidPermissionsMap(data.permissions))
+        && (!('invitedBy' in data) || (data.invitedBy is string && data.invitedBy.size() <= 128))
+        && (!('inviteId' in data) || (data.inviteId is string && data.inviteId.size() <= 128))
+        && (!('acceptedAt' in data) || data.acceptedAt is timestamp)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomRole(data) {
+      return data.keys().hasAll(['name', 'permissions', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'description', 'permissions', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && isValidPermissionsMap(data.permissions)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminInvitation(data) {
+      return data.keys().hasAll([
+        'invitedEmail', 'invitedEmailLower', 'displayName', 'role', 'permissions',
+        'inviteToken', 'status', 'invitedByUid', 'invitedByEmail', 'createdAt', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'invitedEmail', 'invitedEmailLower', 'displayName', 'role',
+          'customRoleId', 'customRoleName', 'permissions', 'inviteToken',
+          'notes', 'status', 'invitedByUid', 'invitedByEmail', 'acceptedByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.invitedEmail is string && data.invitedEmail.size() >= 5 && data.invitedEmail.size() <= 200
+        && data.invitedEmailLower is string && data.invitedEmailLower.size() >= 5 && data.invitedEmailLower.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['club_admin', 'content_editor', 'custom']
+        && (!('customRoleId' in data) || (data.customRoleId is string && data.customRoleId.size() <= 128))
+        && (!('customRoleName' in data) || (data.customRoleName is string && data.customRoleName.size() <= 80))
+        && isValidPermissionsMap(data.permissions)
+        && data.inviteToken is string && data.inviteToken.size() >= 16 && data.inviteToken.size() <= 128
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+        && data.status in ['pending', 'accepted', 'revoked']
+        && isValidId(data.invitedByUid)
+        && data.invitedByEmail is string && data.invitedByEmail.size() >= 5 && data.invitedByEmail.size() <= 200
+        && (!('acceptedByUid' in data) || isValidId(data.acceptedByUid))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClubSettings(data) {
+      return data.keys().hasAll(['officialName', 'primaryTagline', 'secondaryIdentity', 'location', 'establishedYear', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly([
+          'officialName', 'primaryTagline', 'secondaryIdentity', 'location', 'establishedYear',
+          'heroMediaId', 'logoMediaId', 'heroDescription', 'heroPrimaryCtaLabel', 'heroSecondaryCtaLabel',
+          'galleryLayout', 'featuredTrophiesLimit', 'featuredPlayersLimit',
+          'announcementBanner', 'homepageSections', 'navigationLabels', 'approvalPolicies',
+          'updatedBy', 'updatedAt'
+        ])
+        && data.officialName is string && data.officialName.size() >= 2 && data.officialName.size() <= 80
+        && data.primaryTagline is string && data.primaryTagline.size() >= 5 && data.primaryTagline.size() <= 200
+        && data.secondaryIdentity is string && data.secondaryIdentity.size() >= 2 && data.secondaryIdentity.size() <= 120
+        && data.location is string && data.location.size() >= 3 && data.location.size() <= 160
+        && data.establishedYear is number && data.establishedYear >= 1900 && data.establishedYear <= 2100
+        && (!('heroMediaId' in data) || (data.heroMediaId is string && data.heroMediaId.size() <= 128))
+        && (!('logoMediaId' in data) || (data.logoMediaId is string && data.logoMediaId.size() <= 128))
+        && (!('heroDescription' in data) || (data.heroDescription is string && data.heroDescription.size() <= 500))
+        && (!('heroPrimaryCtaLabel' in data) || (data.heroPrimaryCtaLabel is string && data.heroPrimaryCtaLabel.size() <= 60))
+        && (!('heroSecondaryCtaLabel' in data) || (data.heroSecondaryCtaLabel is string && data.heroSecondaryCtaLabel.size() <= 60))
+        && (!('galleryLayout' in data) || data.galleryLayout in ['grid-3', 'grid-2', 'editorial'])
+        && (!('featuredTrophiesLimit' in data) || (data.featuredTrophiesLimit is number && data.featuredTrophiesLimit >= 1 && data.featuredTrophiesLimit <= 12))
+        && (!('featuredPlayersLimit' in data) || (data.featuredPlayersLimit is number && data.featuredPlayersLimit >= 1 && data.featuredPlayersLimit <= 16))
+        && (!('announcementBanner' in data) || data.announcementBanner is map)
+        && (!('homepageSections' in data) || (data.homepageSections is list && data.homepageSections.size() <= 15))
+        && (!('navigationLabels' in data) || data.navigationLabels is map)
+        && (!('approvalPolicies' in data) || data.approvalPolicies is map)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidChangeRequest(data) {
+      return data.keys().hasAll([
+        'targetType', 'targetCollection', 'targetRecordId', 'title', 'summary',
+        'status', 'requestedByUid', 'requestedByEmail', 'createdAt', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'targetType', 'targetCollection', 'targetRecordId', 'title', 'summary',
+          'previousSnapshot', 'proposedSnapshot', 'status',
+          'requestedByUid', 'requestedByEmail', 'reviewedByUid', 'reviewedByEmail', 'reviewNotes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.targetType in ['homepage_design', 'club_branding', 'history', 'trophy', 'squad', 'news', 'media']
+        && data.targetCollection is string && data.targetCollection.size() >= 2 && data.targetCollection.size() <= 64
+        && data.targetRecordId is string && data.targetRecordId.size() >= 1 && data.targetRecordId.size() <= 128
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 500
+        && (!('previousSnapshot' in data) || (data.previousSnapshot is string && data.previousSnapshot.size() <= 12000))
+        && (!('proposedSnapshot' in data) || (data.proposedSnapshot is string && data.proposedSnapshot.size() <= 12000))
+        && isValidStatus(data.status)
+        && isValidId(data.requestedByUid)
+        && data.requestedByEmail is string && data.requestedByEmail.size() >= 5 && data.requestedByEmail.size() <= 200
+        && (!('reviewedByUid' in data) || isValidId(data.reviewedByUid))
+        && (!('reviewedByEmail' in data) || (data.reviewedByEmail is string && data.reviewedByEmail.size() <= 200))
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrophy(data) {
+      return data.keys().hasAll(['title', 'competitionName', 'seasonYear', 'achievement', 'description', 'historicalContext', 'confirmationStatus', 'status', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'competitionName', 'seasonYear', 'achievement', 'description', 'historicalContext', 'confirmationStatus', 'status', 'mediaId', 'authorId', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.competitionName is string && data.competitionName.size() >= 2 && data.competitionName.size() <= 160
+        && data.seasonYear is string && data.seasonYear.size() >= 4 && data.seasonYear.size() <= 16 && data.seasonYear.matches('^[0-9]{4}(-[0-9]{2,4})?$')
+        && data.achievement is string && data.achievement.size() >= 2 && data.achievement.size() <= 200
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 2000
+        && data.historicalContext is string && data.historicalContext.size() >= 2 && data.historicalContext.size() <= 2000
+        && data.confirmationStatus in ['verified', 'awaiting_confirmation']
+        && isValidStatus(data.status)
+        && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
+        && isValidId(data.authorId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaCategory(cat) {
+      return cat in [
+        'Homepage hero',
+        'Club identity and logo',
+        'Players and team portraits',
+        'Coaching staff',
+        'Club management',
+        'Trophy cabinet',
+        'Historical photographs',
+        'Matches and matchday photographs',
+        'Training sessions',
+        'Fixtures and competitions',
+        'News and announcements',
+        'Supporters and community',
+        'Sponsors and partners',
+        'Other club media'
+      ];
+    }
+
+    function isValidSafeMediaUrl(url) {
+      return url is string
+        && url.size() >= 8
+        && url.size() <= 2000
+        && url.matches('^(https?://|/[^/]).*');
+    }
+
+    function isValidStoragePath(path) {
+      return path is string
+        && path.size() >= 12
+        && path.size() <= 500
+        && (
+          path.matches('^media/(branding|teams|players|trophies|history|matches|news|community)/[a-zA-Z0-9._\\-]+$')
+          || path.matches('^wema-fc/media/[a-z0-9\\-]+/[a-zA-Z0-9._\\-]+$')
+        );
+    }
+
+    function isValidMediaItem(data) {
+      return data.keys().hasAll(['title', 'category', 'url', 'altText', 'focalX', 'focalY', 'cropAspect', 'status', 'uploadedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'description', 'category', 'storagePath', 'url', 'altText', 'caption',
+          'photoDate', 'assignedSection', 'focalX', 'focalY', 'cropAspect',
+          'consentVerified', 'minorConsentConfirmed', 'consentNotes',
+          'status', 'uploadedBy', 'displayOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
+        && isValidMediaCategory(data.category)
+        && (!('storagePath' in data) || isValidStoragePath(data.storagePath))
+        && isValidSafeMediaUrl(data.url)
+        && data.altText is string && data.altText.size() >= 2 && data.altText.size() <= 300
+        && (!('caption' in data) || (data.caption is string && data.caption.size() <= 300))
+        && (!('photoDate' in data) || (data.photoDate is string && data.photoDate.size() <= 40))
+        && (!('assignedSection' in data) || (data.assignedSection is string && data.assignedSection.size() <= 80))
+        && data.focalX is number && data.focalX >= 0 && data.focalX <= 100
+        && data.focalY is number && data.focalY >= 0 && data.focalY <= 100
+        && data.cropAspect in ['16:9', '4:3', '1:1', '3:4']
+        && (!('consentVerified' in data) || data.consentVerified is bool)
+        && (!('minorConsentConfirmed' in data) || data.minorConsentConfirmed is bool)
+        && (!('consentNotes' in data) || (data.consentNotes is string && data.consentNotes.size() <= 300))
+        && isValidStatus(data.status)
+        && isValidId(data.uploadedBy)
+        && (!('displayOrder' in data) || data.displayOrder is number)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaVersion(data) {
+      return data.keys().hasAll(['previousUrl', 'previousAltText', 'replacedBy', 'replacedAt'])
+        && data.keys().hasOnly(['previousUrl', 'previousStoragePath', 'previousAltText', 'replacedBy', 'replacedAt'])
+        && isValidSafeMediaUrl(data.previousUrl)
+        && (!('previousStoragePath' in data) || isValidStoragePath(data.previousStoragePath))
+        && data.previousAltText is string && data.previousAltText.size() >= 2 && data.previousAltText.size() <= 300
+        && data.replacedBy == request.auth.uid
+        && data.replacedAt == request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'action', 'collectionName', 'recordId', 'summary', 'timestamp'])
+        && data.keys().hasOnly([
+          'actorUid', 'actorEmail', 'actorRole', 'action', 'collectionName', 'recordId',
+          'summary', 'previousValue', 'newValue', 'approvalStatus', 'timestamp'
+        ])
+        && data.actorUid == request.auth.uid
+        && data.actorEmail is string && data.actorEmail.size() >= 5 && data.actorEmail.size() <= 200
+        && (!('actorRole' in data) || (data.actorRole is string && data.actorRole.size() <= 60))
+        && data.action in [
+          'create', 'update', 'publish', 'unpublish', 'archive', 'restore',
+          'replace_media', 'role_change', 'invite_created', 'invite_accepted', 'invite_revoked',
+          'admin_suspended', 'admin_reactivated', 'admin_revoked', 'custom_role_change',
+          'approval_decision', 'design_publish', 'data_export'
+        ]
+        && data.collectionName is string && data.collectionName.size() >= 2 && data.collectionName.size() <= 64
+        && data.recordId is string && data.recordId.size() >= 1 && data.recordId.size() <= 128
+        && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 500
+        && (!('previousValue' in data) || (data.previousValue is string && data.previousValue.size() <= 2000))
+        && (!('newValue' in data) || (data.newValue is string && data.newValue.size() <= 2000))
+        && (!('approvalStatus' in data) || (data.approvalStatus is string && data.approvalStatus.size() <= 40))
+        && data.timestamp == request.time;
+    }
+
+    function isValidSecurityEvent(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'eventType', 'severity', 'details', 'timestamp'])
+        && data.keys().hasOnly(['actorUid', 'actorEmail', 'eventType', 'severity', 'details', 'timestamp'])
+        && data.actorUid == request.auth.uid
+        && data.actorEmail is string && data.actorEmail.size() >= 5 && data.actorEmail.size() <= 200
+        && data.eventType in [
+          'owner_initialized', 'admin_sign_in', 'unauthorized_access_attempt',
+          'reauthentication_verified', 'invite_issued', 'invite_accepted', 'invite_revoked',
+          'admin_suspended', 'admin_reactivated', 'admin_revoked',
+          'permission_matrix_updated', 'backup_exported'
+        ]
+        && data.severity in ['info', 'warning', 'critical']
+        && data.details is string && data.details.size() >= 2 && data.details.size() <= 500
+        && data.timestamp == request.time;
+    }
+
+    function isValidPlayer(data) {
+      return data.keys().hasAll(['fullName', 'position', 'teamName', 'seasonYear', 'status', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'fullName', 'position', 'squadNumber', 'teamName', 'seasonYear',
+          'nationality', 'squadStatus', 'biography', 'careerHistory',
+          'appearances', 'goals', 'assists', 'cleanSheets', 'confirmationStatus',
+          'mediaId', 'status', 'authorId', 'createdAt', 'updatedAt'
+        ])
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.position in ['Goalkeeper', 'Defender', 'Midfielder', 'Forward']
+        && (!('squadNumber' in data) || (data.squadNumber is number && data.squadNumber >= 1 && data.squadNumber <= 99))
+        && data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 80
+        && data.seasonYear is string && data.seasonYear.size() >= 4 && data.seasonYear.size() <= 16 && data.seasonYear.matches('^[0-9]{4}(-[0-9]{2,4})?$')
+        && (!('nationality' in data) || (data.nationality is string && data.nationality.size() <= 80))
+        && (!('squadStatus' in data) || data.squadStatus in ['Active', 'Youth / Academy', 'Injured', 'Loan', 'Alumni', 'Awaiting Confirmation'])
+        && (!('biography' in data) || (data.biography is string && data.biography.size() <= 2000))
+        && (!('careerHistory' in data) || (data.careerHistory is string && data.careerHistory.size() <= 2000))
+        && (!('appearances' in data) || (data.appearances is number && data.appearances >= 0 && data.appearances <= 1000))
+        && (!('goals' in data) || (data.goals is number && data.goals >= 0 && data.goals <= 1000))
+        && (!('assists' in data) || (data.assists is number && data.assists >= 0 && data.assists <= 1000))
+        && (!('cleanSheets' in data) || (data.cleanSheets is number && data.cleanSheets >= 0 && data.cleanSheets <= 1000))
+        && (!('confirmationStatus' in data) || data.confirmationStatus in ['verified', 'awaiting_confirmation'])
+        && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
+        && isValidStatus(data.status)
+        && isValidId(data.authorId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHallOfFameEntry(data) {
+      return data.keys().hasAll(['fullName', 'roleOrPosition', 'yearsAssociated', 'confirmationStatus', 'status', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'fullName', 'roleOrPosition', 'yearsAssociated', 'careerHighlights', 'contributions',
+          'biography', 'mediaId', 'galleryMediaIds', 'confirmationStatus', 'status',
+          'authorId', 'createdAt', 'updatedAt'
+        ])
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.roleOrPosition is string && data.roleOrPosition.size() >= 2 && data.roleOrPosition.size() <= 120
+        && data.yearsAssociated is string && data.yearsAssociated.size() >= 2 && data.yearsAssociated.size() <= 60
+        && (!('careerHighlights' in data) || (data.careerHighlights is string && data.careerHighlights.size() <= 2000))
+        && (!('contributions' in data) || (data.contributions is string && data.contributions.size() <= 2000))
+        && (!('biography' in data) || (data.biography is string && data.biography.size() <= 2000))
+        && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
+        && (!('galleryMediaIds' in data) || (data.galleryMediaIds is list && data.galleryMediaIds.size() <= 8 && (data.galleryMediaIds.size() == 0 || data.galleryMediaIds[0] is string)))
+        && data.confirmationStatus in ['verified', 'awaiting_confirmation']
+        && isValidStatus(data.status)
+        && isValidId(data.authorId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHistoryMilestone(data) {
+      return data.keys().hasAll(['year', 'dateLabel', 'title', 'story', 'confirmationStatus', 'status', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'year', 'dateLabel', 'title', 'story', 'achievementSummary', 'mediaId',
+          'confirmationStatus', 'displayOrder', 'status', 'authorId', 'createdAt', 'updatedAt'
+        ])
+        && data.year is string && data.year.size() >= 4 && data.year.size() <= 16 && data.year.matches('^[0-9]{4}(-[0-9]{2,4})?$')
+        && data.dateLabel is string && data.dateLabel.size() >= 2 && data.dateLabel.size() <= 60
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.story is string && data.story.size() >= 5 && data.story.size() <= 4000
+        && (!('achievementSummary' in data) || (data.achievementSummary is string && data.achievementSummary.size() <= 300))
+        && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
+        && data.confirmationStatus in ['verified', 'awaiting_confirmation']
+        && (!('displayOrder' in data) || data.displayOrder is number)
+        && isValidStatus(data.status)
+        && isValidId(data.authorId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLineup(data) {
+      return data.keys().hasAll(['title', 'lineupType', 'formation', 'seasonYear', 'slots', 'confirmationStatus', 'status', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'lineupType', 'formation', 'seasonYear', 'matchDate', 'opponent',
+          'notes', 'slots', 'confirmationStatus', 'status', 'authorId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.lineupType in ['current', 'historical', 'legendary', 'match']
+        && data.formation in ['4-3-3', '4-4-2', '4-2-3-1']
+        && data.seasonYear is string && data.seasonYear.size() >= 4 && data.seasonYear.size() <= 16 && data.seasonYear.matches('^[0-9]{4}(-[0-9]{2,4})?$')
+        && (!('matchDate' in data) || (data.matchDate is string && data.matchDate.size() <= 40))
+        && (!('opponent' in data) || (data.opponent is string && data.opponent.size() <= 120))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && data.slots is list && data.slots.size() >= 1 && data.slots.size() <= 18 && data.slots[0] is map
+        && data.confirmationStatus in ['verified', 'awaiting_confirmation']
+        && isValidStatus(data.status)
+        && isValidId(data.authorId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFixture(data) {
+      return data.keys().hasAll(['competitionName', 'opponent', 'venue', 'isHome', 'matchDate', 'matchState', 'status', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'competitionName', 'opponent', 'venue', 'isHome', 'matchDate', 'seasonYear',
+          'matchState', 'wemaScore', 'opponentScore', 'matchReport',
+          'mediaId', 'galleryMediaIds', 'lineupId', 'status', 'authorId', 'createdAt', 'updatedAt'
+        ])
+        && data.competitionName is string && data.competitionName.size() >= 2 && data.competitionName.size() <= 160
+        && data.opponent is string && data.opponent.size() >= 2 && data.opponent.size() <= 120
+        && data.venue is string && data.venue.size() >= 2 && data.venue.size() <= 160
+        && data.isHome is bool
+        && data.matchDate is string && data.matchDate.size() >= 4 && data.matchDate.size() <= 40
+        && (!('seasonYear' in data) || (data.seasonYear is string && data.seasonYear.size() <= 16))
+        && data.matchState in ['scheduled', 'completed', 'postponed', 'cancelled']
+        && (!('wemaScore' in data) || (data.wemaScore is number && data.wemaScore >= 0 && data.wemaScore <= 99))
+        && (!('opponentScore' in data) || (data.opponentScore is number && data.opponentScore >= 0 && data.opponentScore <= 99))
+        && (!('matchReport' in data) || (data.matchReport is string && data.matchReport.size() <= 4000))
+        && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
+        && (!('galleryMediaIds' in data) || (data.galleryMediaIds is list && data.galleryMediaIds.size() <= 12 && (data.galleryMediaIds.size() == 0 || data.galleryMediaIds[0] is string)))
+        && (!('lineupId' in data) || (data.lineupId is string && data.lineupId.size() <= 128))
+        && isValidStatus(data.status)
+        && isValidId(data.authorId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNewsArticle(data) {
+      return data.keys().hasAll(['title', 'slug', 'category', 'excerpt', 'body', 'authorName', 'featured', 'status', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'slug', 'category', 'excerpt', 'body', 'authorName', 'featured', 'mediaId', 'status', 'authorId', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 180
+        && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 180 && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.category in ['Announcement', 'Match Report', 'Club Update', 'Community Story']
+        && data.excerpt is string && data.excerpt.size() >= 5 && data.excerpt.size() <= 400
+        && data.body is string && data.body.size() >= 10 && data.body.size() <= 12000
+        && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 120
+        && data.featured is bool
+        && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
+        && isValidStatus(data.status)
+        && isValidId(data.authorId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContactSubmission(data) {
+      return data.keys().hasAll(['senderName', 'senderEmail', 'category', 'subject', 'message', 'status', 'createdAt'])
+        && data.keys().hasOnly(['senderName', 'senderEmail', 'category', 'subject', 'message', 'status', 'createdAt'])
+        && data.senderName is string && data.senderName.size() >= 2 && data.senderName.size() <= 120
+        && data.senderEmail is string && data.senderEmail.size() >= 5 && data.senderEmail.size() <= 200
+        && data.category in ['General Enquiry', 'Partnership & Sponsorship', 'Club History & Photos', 'Photo Consent / Removal Request', 'Fixtures & Trials']
+        && data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 160
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 4000
+        && data.status in ['new', 'reviewed', 'resolved']
+        && data.createdAt is timestamp;
+    }
+
+    // 4. Connection Health Check Document
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // 5. Immutable Platform Ownership Anchor (One-time setup lock, never transferable/deletable)
+    match /platformOwnership/{docId} {
+      allow get: if isValidId(docId)
+        && docId == 'owner'
+        && isVerifiedUser()
+        && (resource == null || existing().ownerUid == request.auth.uid || isActiveAdmin());
+      allow list: if false;
+      allow create: if isValidId(docId)
+        && docId == 'owner'
+        && isVerifiedUser()
+        && isValidPlatformOwnership(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().ownerEmail == request.auth.token.email
+        && incoming().immutableLock == true
+        && incoming().establishedAt == request.time
+        && !exists(ownershipPath());
+      allow update, delete: if false;
+    }
+
+    // 6. Admin Roles (PII isolated; owner protected against demotion/removal; default-deny permissions)
+    match /adminRoles/{userId} {
+      allow get: if isValidId(userId)
+        && isVerifiedUser()
+        && (request.auth.uid == userId || isSuperAdmin() || hasPermission('manageAdmins'));
+      allow list: if isSuperAdmin()
+        || hasPermission('manageAdmins')
+        || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidAdminRole(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          // Case A: Atomic Initial Owner Lock (writes /platformOwnership/owner in same batch)
+          (
+            userId == request.auth.uid
+            && incoming().role == 'super_admin'
+            && incoming().active == true
+            && incoming().createdBy == request.auth.uid
+            && (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
+            && (
+              isOwner()
+              || (
+                !hasOwnershipDoc()
+                && getAfter(ownershipPath()).data.ownerUid == request.auth.uid
+                && getAfter(ownershipPath()).data.immutableLock == true
+              )
+            )
+          )
+          // Case B: Super Admin or delegated manageAdmins creating a non-owner admin directly
+          || (
+            (isSuperAdmin() || hasPermission('manageAdmins'))
+            && incoming().role in ['club_admin', 'content_editor', 'custom']
+            && incoming().createdBy == request.auth.uid
+            && (isSuperAdmin() || !('manageAdmins' in incoming().permissions) || incoming().permissions.manageAdmins == false)
+          )
+          // Case C: Invited user atomically accepting their verified email-matched invitation
+          || (
+            userId == request.auth.uid
+            && ('inviteId' in incoming())
+            && isValidId(incoming().inviteId)
+            && incoming().role in ['club_admin', 'content_editor', 'custom']
+            && incoming().active == true
+            && incoming().accountStatus == 'active'
+            && exists(/databases/$(database)/documents/adminInvitations/$(incoming().inviteId))
+            && get(/databases/$(database)/documents/adminInvitations/$(incoming().inviteId)).data.status == 'pending'
+            && get(/databases/$(database)/documents/adminInvitations/$(incoming().inviteId)).data.invitedEmailLower == request.auth.token.email.lower()
+            && get(/databases/$(database)/documents/adminInvitations/$(incoming().inviteId)).data.role == incoming().role
+            && get(/databases/$(database)/documents/adminInvitations/$(incoming().inviteId)).data.permissions == incoming().permissions
+            && getAfter(/databases/$(database)/documents/adminInvitations/$(incoming().inviteId)).data.status == 'accepted'
+            && getAfter(/databases/$(database)/documents/adminInvitations/$(incoming().inviteId)).data.acceptedByUid == request.auth.uid
+          )
+        );
+
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidAdminRole(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Owner updating their own display name or non-destructive super_admin record
+          (
+            isSuperAdmin()
+            && userId == request.auth.uid
+            && existing().role == 'super_admin'
+            && incoming().role == 'super_admin'
+            && incoming().active == true
+            && (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'permissions', 'accountStatus', 'updatedAt'])
+          )
+          // Super Admin managing any delegated (non-super_admin) account
+          || (
+            isSuperAdmin()
+            && existing().role != 'super_admin'
+            && incoming().role in ['club_admin', 'content_editor', 'custom']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'customRoleId', 'customRoleName',
+              'accountStatus', 'active', 'permissions', 'updatedAt'
+            ])
+          )
+          // Delegated manageAdmins managing non-super_admin accounts without granting manageAdmins
+          || (
+            hasPermission('manageAdmins')
+            && !isSuperAdmin()
+            && existing().role != 'super_admin'
+            && incoming().role in ['club_admin', 'content_editor', 'custom']
+            && (!('manageAdmins' in incoming().permissions) || incoming().permissions.manageAdmins == false)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'customRoleId', 'customRoleName',
+              'accountStatus', 'active', 'permissions', 'updatedAt'
+            ])
+          )
+          // Previously revoked/inactive user re-accepting a new pending email-matched invitation
+          || (
+            userId == request.auth.uid
+            && existing().role != 'super_admin'
+            && existing().active == false
+            && ('inviteId' in incoming())
+            && isValidId(incoming().inviteId)
+            && incoming().role in ['club_admin', 'content_editor', 'custom']
+            && incoming().active == true
+            && incoming().accountStatus == 'active'
+            && exists(/databases/$(database)/documents/adminInvitations/$(incoming().inviteId))
+            && get(/databases/$(database)/documents/adminInvitations/$(incoming().inviteId)).data.status == 'pending'
+            && get(/databases/$(database)/documents/adminInvitations/$(incoming().inviteId)).data.invitedEmailLower == request.auth.token.email.lower()
+            && get(/databases/$(database)/documents/adminInvitations/$(incoming().inviteId)).data.role == incoming().role
+            && get(/databases/$(database)/documents/adminInvitations/$(incoming().inviteId)).data.permissions == incoming().permissions
+            && getAfter(/databases/$(database)/documents/adminInvitations/$(incoming().inviteId)).data.status == 'accepted'
+            && getAfter(/databases/$(database)/documents/adminInvitations/$(incoming().inviteId)).data.acceptedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'customRoleId', 'customRoleName',
+              'accountStatus', 'active', 'permissions', 'invitedBy', 'inviteId', 'acceptedAt', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 7. Custom Permission Role Templates (Super Admin managed)
+    match /customRoles/{roleId} {
+      allow get: if isValidId(roleId) && isActiveAdmin();
+      allow list: if isActiveAdmin();
+      allow create: if isValidId(roleId)
+        && isSuperAdmin()
+        && isValidCustomRole(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(roleId)
+        && isSuperAdmin()
+        && isValidCustomRole(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'permissions', 'updatedAt']);
+      allow delete: if isValidId(roleId) && isSuperAdmin();
+    }
+
+    // 8. Admin Invitations (Email-matched self-acceptance + Super Admin/manageAdmins lifecycle)
+    match /adminInvitations/{inviteId} {
+      allow get: if isValidId(inviteId)
+        && isVerifiedUser()
+        && (
+          isSuperAdmin()
+          || hasPermission('manageAdmins')
+          || (resource != null && existing().invitedEmailLower == request.auth.token.email.lower())
+        );
+      allow list: if isSuperAdmin()
+        || hasPermission('manageAdmins')
+        || (isVerifiedUser() && resource.data.invitedEmailLower == request.auth.token.email.lower());
+
+      allow create: if isValidId(inviteId)
+        && (isSuperAdmin() || hasPermission('manageAdmins'))
+        && isValidAdminInvitation(incoming())
+        && incoming().status == 'pending'
+        && incoming().invitedByUid == request.auth.uid
+        && incoming().invitedByEmail == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || !('manageAdmins' in incoming().permissions) || incoming().permissions.manageAdmins == false);
+
+      allow update: if isValidId(inviteId)
+        && isVerifiedUser()
+        && isValidAdminInvitation(incoming())
+        && incoming().invitedEmail == existing().invitedEmail
+        && incoming().invitedEmailLower == existing().invitedEmailLower
+        && incoming().invitedByUid == existing().invitedByUid
+        && incoming().invitedByEmail == existing().invitedByEmail
+        && incoming().inviteToken == existing().inviteToken
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Super Admin or manageAdmins revoking / editing pending invite
+          (
+            (isSuperAdmin() || hasPermission('manageAdmins'))
+            && existing().status == 'pending'
+            && incoming().status in ['pending', 'revoked']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'customRoleId', 'customRoleName', 'permissions', 'notes', 'status', 'updatedAt'
+            ])
+          )
+          // Invited verified user accepting their own pending invite atomically with /adminRoles/{uid}
+          || (
+            existing().status == 'pending'
+            && incoming().status == 'accepted'
+            && existing().invitedEmailLower == request.auth.token.email.lower()
+            && incoming().acceptedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedByUid', 'updatedAt'])
+            && existsAfter(adminRolePath(request.auth.uid))
+            && getAfter(adminRolePath(request.auth.uid)).data.inviteId == inviteId
+            && getAfter(adminRolePath(request.auth.uid)).data.active == true
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 9. Club Settings ('main' publicly readable; 'draft' private to active admins)
+    match /clubSettings/{settingId} {
+      allow get: if isValidId(settingId)
+        && (settingId == 'main' || (settingId == 'draft' && isActiveAdmin()));
+      allow list: if resource.id == 'main' || isActiveAdmin();
+      allow create: if isValidId(settingId)
+        && settingId in ['main', 'draft']
+        && isValidClubSettings(incoming())
+        && (
+          (settingId == 'main' && (isSuperAdmin() || hasPermission('manageBranding') || hasPermission('changeAppearance') || canApproveChanges()))
+          || (settingId == 'draft' && (hasPermission('editHomepage') || hasPermission('changeAppearance') || hasPermission('manageBranding') || canApproveChanges()))
+        );
+      allow update: if isValidId(settingId)
+        && settingId in ['main', 'draft']
+        && isValidClubSettings(incoming())
+        && (
+          (settingId == 'main' && (isSuperAdmin() || hasPermission('manageBranding') || hasPermission('changeAppearance') || canApproveChanges()))
+          || (settingId == 'draft' && (hasPermission('editHomepage') || hasPermission('changeAppearance') || hasPermission('manageBranding') || canApproveChanges()))
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'officialName', 'primaryTagline', 'secondaryIdentity', 'location', 'establishedYear',
+          'heroMediaId', 'logoMediaId', 'heroDescription', 'heroPrimaryCtaLabel', 'heroSecondaryCtaLabel',
+          'galleryLayout', 'featuredTrophiesLimit', 'featuredPlayersLimit',
+          'announcementBanner', 'homepageSections', 'navigationLabels', 'approvalPolicies',
+          'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 10. Approval & Change Requests Queue
+    match /changeRequests/{requestId} {
+      allow get: if isValidId(requestId)
+        && isActiveAdmin()
+        && (canApproveChanges() || existing().requestedByUid == request.auth.uid);
+      allow list: if canApproveChanges()
+        || (isActiveAdmin() && resource.data.requestedByUid == request.auth.uid);
+      allow create: if isValidId(requestId)
+        && canEditAnyContent()
+        && isValidChangeRequest(incoming())
+        && incoming().requestedByUid == request.auth.uid
+        && incoming().status in ['draft', 'pending_review']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId)
+        && isActiveAdmin()
+        && isValidChangeRequest(incoming())
+        && incoming().requestedByUid == existing().requestedByUid
+        && incoming().requestedByEmail == existing().requestedByEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            canApproveChanges()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reviewedByUid', 'reviewedByEmail', 'reviewNotes', 'updatedAt'
+            ])
+          )
+          || (
+            canEditAnyContent()
+            && existing().requestedByUid == request.auth.uid
+            && existing().status in ['draft', 'pending_review', 'rejected']
+            && incoming().status in ['draft', 'pending_review', 'archived']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'summary', 'proposedSnapshot', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 11. Trophies
+    match /trophies/{trophyId} {
+      allow get: if isValidId(trophyId) && (existing().status == 'published' || isActiveAdmin());
+      allow list: if resource.data.status == 'published'
+        || canApproveChanges()
+        || hasPermission('manageTrophies')
+        || hasPermission('restoreArchived')
+        || (isActiveAdmin() && resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(trophyId)
+        && hasPermission('manageTrophies')
+        && isValidTrophy(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (canApproveChanges() || incoming().status in ['draft', 'pending_review']);
+      allow update: if isValidId(trophyId)
+        && (hasPermission('manageTrophies') || canApproveChanges() || hasPermission('restoreArchived'))
+        && isValidTrophy(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'competitionName', 'seasonYear', 'achievement', 'description',
+            'historicalContext', 'confirmationStatus', 'status', 'mediaId', 'updatedAt'
+          ]))
+          || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (
+            hasPermission('manageTrophies')
+            && existing().status in ['draft', 'pending_review', 'rejected']
+            && incoming().status in ['draft', 'pending_review', 'archived']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'competitionName', 'seasonYear', 'achievement', 'description',
+              'historicalContext', 'status', 'mediaId', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 12. Centralized Media Library + Versions Subcollection
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId) && (existing().status == 'published' || isActiveAdmin());
+      allow list: if resource.data.status == 'published'
+        || canApproveChanges()
+        || hasPermission('manageMedia')
+        || hasPermission('restoreArchived')
+        || (isActiveAdmin() && resource.data.uploadedBy == request.auth.uid);
+      allow create: if isValidId(mediaId)
+        && hasPermission('manageMedia')
+        && isValidMediaItem(incoming())
+        && incoming().uploadedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (canApproveChanges() || incoming().status in ['draft', 'pending_review']);
+      allow update: if isValidId(mediaId)
+        && (hasPermission('manageMedia') || canApproveChanges() || hasPermission('restoreArchived'))
+        && isValidMediaItem(incoming())
+        && incoming().uploadedBy == existing().uploadedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'category', 'storagePath', 'url', 'altText', 'caption',
+            'photoDate', 'assignedSection', 'focalX', 'focalY', 'cropAspect',
+            'consentVerified', 'minorConsentConfirmed', 'consentNotes',
+            'status', 'displayOrder', 'updatedAt'
+          ]))
+          || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (
+            hasPermission('manageMedia')
+            && existing().status in ['draft', 'pending_review', 'rejected']
+            && incoming().status in ['draft', 'pending_review', 'archived']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'category', 'storagePath', 'url', 'altText', 'caption',
+              'photoDate', 'focalX', 'focalY', 'cropAspect',
+              'consentVerified', 'minorConsentConfirmed', 'consentNotes',
+              'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+
+      match /versions/{versionId} {
+        allow get: if isValidId(mediaId)
+          && isValidId(versionId)
+          && exists(/databases/$(database)/documents/media/$(mediaId))
+          && isActiveAdmin();
+        allow list: if isSuperAdmin()
+          || hasPermission('manageMedia')
+          || hasPermission('restoreArchived')
+          || (isVerifiedUser() && resource.data.replacedBy == request.auth.uid);
+        allow create: if isValidId(mediaId)
+          && isValidId(versionId)
+          && exists(/databases/$(database)/documents/media/$(mediaId))
+          && (hasPermission('manageMedia') || canApproveChanges())
+          && isValidMediaVersion(incoming());
+        allow update, delete: if false;
+      }
+    }
+
+    // 13. Players / Squad Directory
+    match /players/{playerId} {
+      allow get: if isValidId(playerId) && (existing().status == 'published' || isActiveAdmin());
+      allow list: if resource.data.status == 'published'
+        || canApproveChanges()
+        || hasPermission('managePlayers')
+        || hasPermission('restoreArchived')
+        || (isActiveAdmin() && resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(playerId)
+        && hasPermission('managePlayers')
+        && isValidPlayer(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (canApproveChanges() || incoming().status in ['draft', 'pending_review']);
+      allow update: if isValidId(playerId)
+        && (hasPermission('managePlayers') || canApproveChanges() || hasPermission('restoreArchived'))
+        && isValidPlayer(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'position', 'squadNumber', 'teamName', 'seasonYear',
+            'nationality', 'squadStatus', 'biography', 'careerHistory',
+            'appearances', 'goals', 'assists', 'cleanSheets', 'confirmationStatus',
+            'mediaId', 'status', 'updatedAt'
+          ]))
+          || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (
+            hasPermission('managePlayers')
+            && existing().status in ['draft', 'pending_review', 'rejected']
+            && incoming().status in ['draft', 'pending_review', 'archived']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'position', 'squadNumber', 'teamName', 'seasonYear',
+              'nationality', 'squadStatus', 'biography', 'careerHistory',
+              'appearances', 'goals', 'assists', 'cleanSheets',
+              'mediaId', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 14. Hall of Fame & Club Legends
+    match /hallOfFame/{legendId} {
+      allow get: if isValidId(legendId) && (existing().status == 'published' || isActiveAdmin());
+      allow list: if resource.data.status == 'published'
+        || canApproveChanges()
+        || hasPermission('manageLegends')
+        || hasPermission('restoreArchived')
+        || (isActiveAdmin() && resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(legendId)
+        && hasPermission('manageLegends')
+        && isValidHallOfFameEntry(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (canApproveChanges() || incoming().status in ['draft', 'pending_review']);
+      allow update: if isValidId(legendId)
+        && (hasPermission('manageLegends') || canApproveChanges() || hasPermission('restoreArchived'))
+        && isValidHallOfFameEntry(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'roleOrPosition', 'yearsAssociated', 'careerHighlights', 'contributions',
+            'biography', 'mediaId', 'galleryMediaIds', 'confirmationStatus', 'status', 'updatedAt'
+          ]))
+          || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (
+            hasPermission('manageLegends')
+            && existing().status in ['draft', 'pending_review', 'rejected']
+            && incoming().status in ['draft', 'pending_review', 'archived']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'roleOrPosition', 'yearsAssociated', 'careerHighlights', 'contributions',
+              'biography', 'mediaId', 'galleryMediaIds', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 15. History Timeline Milestones (2010+)
+    match /historyMilestones/{milestoneId} {
+      allow get: if isValidId(milestoneId) && (existing().status == 'published' || isActiveAdmin());
+      allow list: if resource.data.status == 'published'
+        || canApproveChanges()
+        || hasPermission('editHistory')
+        || hasPermission('restoreArchived')
+        || (isActiveAdmin() && resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(milestoneId)
+        && hasPermission('editHistory')
+        && isValidHistoryMilestone(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (canApproveChanges() || incoming().status in ['draft', 'pending_review']);
+      allow update: if isValidId(milestoneId)
+        && (hasPermission('editHistory') || canApproveChanges() || hasPermission('restoreArchived'))
+        && isValidHistoryMilestone(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'year', 'dateLabel', 'title', 'story', 'achievementSummary', 'mediaId',
+            'confirmationStatus', 'displayOrder', 'status', 'updatedAt'
+          ]))
+          || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (
+            hasPermission('editHistory')
+            && existing().status in ['draft', 'pending_review', 'rejected']
+            && incoming().status in ['draft', 'pending_review', 'archived']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'year', 'dateLabel', 'title', 'story', 'achievementSummary', 'mediaId',
+              'displayOrder', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 16. Tactical Team Lineups
+    match /lineups/{lineupId} {
+      allow get: if isValidId(lineupId) && (existing().status == 'published' || isActiveAdmin());
+      allow list: if resource.data.status == 'published'
+        || canApproveChanges()
+        || hasPermission('manageLineups')
+        || hasPermission('restoreArchived')
+        || (isActiveAdmin() && resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(lineupId)
+        && hasPermission('manageLineups')
+        && isValidLineup(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (canApproveChanges() || incoming().status in ['draft', 'pending_review']);
+      allow update: if isValidId(lineupId)
+        && (hasPermission('manageLineups') || canApproveChanges() || hasPermission('restoreArchived'))
+        && isValidLineup(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'lineupType', 'formation', 'seasonYear', 'matchDate', 'opponent',
+            'notes', 'slots', 'confirmationStatus', 'status', 'updatedAt'
+          ]))
+          || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (
+            hasPermission('manageLineups')
+            && existing().status in ['draft', 'pending_review', 'rejected']
+            && incoming().status in ['draft', 'pending_review', 'archived']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'lineupType', 'formation', 'seasonYear', 'matchDate', 'opponent',
+              'notes', 'slots', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 17. Fixtures & Results
+    match /fixtures/{fixtureId} {
+      allow get: if isValidId(fixtureId) && (existing().status == 'published' || isActiveAdmin());
+      allow list: if resource.data.status == 'published'
+        || canApproveChanges()
+        || hasPermission('manageFixtures')
+        || hasPermission('restoreArchived')
+        || (isActiveAdmin() && resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(fixtureId)
+        && hasPermission('manageFixtures')
+        && isValidFixture(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (canApproveChanges() || incoming().status in ['draft', 'pending_review']);
+      allow update: if isValidId(fixtureId)
+        && (hasPermission('manageFixtures') || canApproveChanges() || hasPermission('restoreArchived'))
+        && isValidFixture(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'competitionName', 'opponent', 'venue', 'isHome', 'matchDate', 'seasonYear',
+            'matchState', 'wemaScore', 'opponentScore', 'matchReport',
+            'mediaId', 'galleryMediaIds', 'lineupId', 'status', 'updatedAt'
+          ]))
+          || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (
+            hasPermission('manageFixtures')
+            && existing().status in ['draft', 'pending_review', 'rejected']
+            && incoming().status in ['draft', 'pending_review', 'archived']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'competitionName', 'opponent', 'venue', 'isHome', 'matchDate', 'seasonYear',
+              'matchState', 'wemaScore', 'opponentScore', 'matchReport',
+              'mediaId', 'galleryMediaIds', 'lineupId', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 18. Newsroom
+    match /news/{articleId} {
+      allow get: if isValidId(articleId) && (existing().status == 'published' || isActiveAdmin());
+      allow list: if resource.data.status == 'published'
+        || canApproveChanges()
+        || hasPermission('publishNews')
+        || hasPermission('managePages')
+        || hasPermission('restoreArchived')
+        || (isActiveAdmin() && resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(articleId)
+        && (hasPermission('publishNews') || hasPermission('managePages') || canApproveChanges())
+        && isValidNewsArticle(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (canApproveChanges() || hasPermission('publishNews') || incoming().status in ['draft', 'pending_review']);
+      allow update: if isValidId(articleId)
+        && (hasPermission('publishNews') || hasPermission('managePages') || canApproveChanges() || hasPermission('restoreArchived'))
+        && isValidNewsArticle(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          ((canApproveChanges() || hasPermission('publishNews')) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'slug', 'category', 'excerpt', 'body', 'authorName',
+            'featured', 'mediaId', 'status', 'updatedAt'
+          ]))
+          || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (
+            hasPermission('managePages')
+            && existing().status in ['draft', 'pending_review', 'rejected']
+            && incoming().status in ['draft', 'pending_review', 'archived']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'slug', 'category', 'excerpt', 'body', 'authorName',
+              'featured', 'mediaId', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 19. Contact & Photo Consent Submissions (Public create; Admin-only read/review)
+    match /contactSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) && (isSuperAdmin() || hasPermission('manageCommunity') || hasPermission('approveChanges'));
+      allow list: if isSuperAdmin() || hasPermission('manageCommunity') || hasPermission('approveChanges');
+      allow create: if isValidId(submissionId)
+        && isValidContactSubmission(incoming())
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(submissionId)
+        && (isSuperAdmin() || hasPermission('manageCommunity') || hasPermission('approveChanges'))
+        && isValidContactSubmission(incoming())
+        && incoming().senderName == existing().senderName
+        && incoming().senderEmail == existing().senderEmail
+        && incoming().category == existing().category
+        && incoming().subject == existing().subject
+        && incoming().message == existing().message
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if false;
+    }
+
+    // 20. Audit Logs (Strictly Append-Only; Super Admin or viewAuditLogs sees all; admins see their own)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && (isSuperAdmin() || hasPermission('viewAuditLogs') || existing().actorUid == request.auth.uid);
+      allow list: if isSuperAdmin()
+        || hasPermission('viewAuditLogs')
+        || (isActiveAdmin() && resource.data.actorUid == request.auth.uid);
+      allow create: if isValidId(logId)
+        && isVerifiedUser()
+        && (isActiveAdmin() || existsAfter(adminRolePath(request.auth.uid)))
+        && isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // 21. Security Events (Strictly Append-Only; Readable ONLY by Super Admin)
+    match /securityEvents/{eventId} {
+      allow get: if isValidId(eventId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(eventId)
+        && isVerifiedUser()
+        && isValidSecurityEvent(incoming());
+      allow update, delete: if false;
+    }
+  }
+}

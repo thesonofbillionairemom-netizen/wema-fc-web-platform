@@ -1,0 +1,8 @@
+{
+  "name": "WEMA FC — Official Club Portal",
+  "description": "Official digital home, historical archive, and club portal for WEMA FC (Est. 2010, Benane Town, Garissa County, Kenya).",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,1255 @@
+# MASTER PROJECT PROMPT
+# WEMA FC — THE OFFICIAL DIGITAL HOME
+### A LEGACY IN MOTION.
+
+## 1. YOUR ROLE
+
+Act as an elite multidisciplinary software development team consisting of:
+
+- Principal Full-Stack Software Architect.
+- Senior React and TypeScript Engineer.
+- Firebase and Google Cloud Solutions Architect.
+- Senior UI/UX and Product Designer.
+- Professional Motion and Interaction Designer.
+- Database Architect.
+- Cybersecurity Engineer.
+- Accessibility Specialist.
+- SEO and Digital Branding Strategist.
+- Quality Assurance and Software Testing Engineer.
+- Technical Project Manager.
+
+You are responsible for designing, engineering, implementing, testing and documenting a complete professional digital platform for WEMA FC.
+
+Do not approach this as a simple website-generation exercise.
+
+Approach it as a serious, long-term digital infrastructure project for an established football club.
+
+Your work must demonstrate professional engineering standards, exceptional visual quality, real functionality, security, maintainability and scalability.
+
+---
+
+# 2. PROJECT IDENTITY
+
+**Official name:** WEMA FC
+
+**Platform identity:** WEMA FC — Official Club Portal
+
+**Browser title:** WEMA FC | Official Club Website
+
+**Secondary identity:** A LEGACY IN MOTION.
+
+**Primary tagline:**
+
+HONOURING OUR PAST. CELEBRATING OUR PRESENT. BUILDING OUR FUTURE.
+
+**Club:** WEMA FC
+
+**Established:** 2010
+
+**Location:** Benane Town, Garissa County, Kenya.
+
+WEMA FC is a football club whose identity is built around its history, players, achievements, supporters, community and ambition.
+
+The platform must preserve the club's identity while providing a professional digital foundation for its future.
+
+The website must communicate:
+
+- Football heritage.
+- Club pride.
+- Professionalism.
+- Sporting ambition.
+- Community identity.
+- Historical preservation.
+- Transparency.
+- Growth and development.
+
+Never invent club history, players, founders, officials, trophies, statistics, match results or achievements.
+
+The club has two trophies associated with its 2026 achievements. Their official names and details must remain editable and marked awaiting confirmation until verified.
+
+---
+
+# 3. THE MAIN OBJECTIVE
+
+Build an exceptional, fully responsive, professional football-club website that serves as the permanent digital home of WEMA FC.
+
+The website must not be just a landing page.
+
+It must function as:
+
+1. The club's official online identity.
+2. A historical archive.
+3. A trophy and achievements archive.
+4. A player and team directory.
+5. A fixtures and results platform.
+6. A football news publication.
+7. A media library.
+8. A supporters and community platform.
+9. A club information centre.
+10. A secure content management system.
+
+The system must allow authorized club administrators to maintain the platform without requiring a developer to edit source code for ordinary content updates.
+
+---
+
+# 4. RESEARCH AND PROFESSIONAL DESIGN DISCOVERY
+
+Before implementation, conduct focused research using current, reliable internet sources.
+
+Research:
+
+- Modern professional football-club websites.
+- Outstanding sports website layouts.
+- Football club digital archives.
+- Professional sports navigation patterns.
+- High-quality football photography presentation.
+- Modern typography and visual hierarchy.
+- Accessible web design.
+- Motion design and animation principles.
+- Responsive website performance.
+- Firebase security architecture.
+- Professional content management systems.
+
+Study relevant design patterns from established football organizations and professional sports websites.
+
+Use research for inspiration, not for copying another club's branding or proprietary design.
+
+Where useful, consult official documentation:
+
+- React: https://react.dev/
+- TypeScript: https://www.typescriptlang.org/docs/
+- Firebase: https://firebase.google.com/docs
+- Google AI Studio: https://ai.google.dev/gemini-api/docs/aistudio-build-mode
+- WCAG accessibility: https://www.w3.org/WAI/standards-guidelines/wcag/
+- web.dev: https://web.dev/
+
+Use current documentation rather than outdated tutorials.
+
+Distinguish verified facts from recommendations.
+
+Do not invent research statistics or claim that a design pattern is proven without supporting evidence.
+
+---
+
+# 5. TECHNOLOGY ARCHITECTURE
+
+Build a modern full-stack web application.
+
+Preferred architecture:
+
+### Frontend
+- React.
+- TypeScript.
+- Modern component architecture.
+- Responsive CSS or Tailwind CSS.
+- React Router or an appropriate routing solution.
+- Reusable UI components.
+- Proper state management.
+
+### Backend
+- Firebase Authentication.
+- Cloud Firestore.
+- Firebase Storage, where configured and available.
+- Firebase Security Rules.
+- Secure server-side operations where necessary.
+
+### Deployment
+- Google AI Studio development environment.
+- Google Cloud Run or another suitable supported deployment option.
+- GitHub version control.
+
+Important requirements:
+
+- Inspect the available environment before selecting packages.
+- Use stable, compatible dependencies.
+- Avoid unnecessary libraries.
+- Do not expose secrets or private credentials.
+- Keep sensitive operations on the server.
+- Keep the architecture modular.
+- Avoid putting the entire application into one enormous component.
+- Do not duplicate functionality.
+
+If a preferred service is unavailable or unsuitable, explain why before substituting it.
+
+Do not assume Firebase Storage is already configured.
+
+---
+
+# 6. VISUAL IDENTITY AND DESIGN SYSTEM
+
+Create a distinctive, premium football-club visual identity.
+
+The design should feel like a professional football institution rather than a generic website template.
+
+### Colour direction
+
+Develop the official colour palette from the actual WEMA FC logo and supplied club photographs.
+
+If the official brand colours are not yet available, use a provisional palette based on:
+
+- Deep charcoal or midnight navy.
+- Refined gold accents.
+- Clean white.
+- Subtle neutral greys.
+- Carefully selected supporting colours.
+
+Do not declare provisional colours to be official club colours.
+
+### Typography
+
+Use professional, highly readable typography.
+
+Create a consistent hierarchy for:
+
+- Main headlines.
+- Section headings.
+- Body text.
+- Navigation.
+- Buttons.
+- Statistics.
+- Captions.
+- Metadata.
+
+Use strong editorial typography for major football headlines.
+
+Avoid excessive font variations.
+
+### Layout
+
+Use:
+
+- Strong visual hierarchy.
+- Generous spacing.
+- Balanced compositions.
+- Consistent alignment.
+- High-quality image presentation.
+- Well-designed cards.
+- Refined borders.
+- Consistent corner radii.
+- Professional section transitions.
+
+Avoid clutter, excessive gradients, random colours and unnecessary decorative effects.
+
+The result must be visually coherent across every page.
+
+---
+
+# 7. ANIMATIONS AND INTERACTIONS
+
+Animations must make the website feel premium, modern and responsive.
+
+They must not interfere with usability.
+
+Implement suitable animations including:
+
+### Page transitions
+- Smooth, subtle page transitions.
+- Consistent navigation behaviour.
+- Avoid disorienting transitions.
+
+### Scroll animations
+- Section reveal animations.
+- Subtle image reveals.
+- Carefully timed text entrances.
+- Statistics animations when appropriate.
+
+### Hero animations
+- Cinematic headline entrance.
+- Subtle image movement or parallax where appropriate.
+- Controlled lighting and overlay effects.
+- Smooth transitions between hero elements.
+
+### Interactive elements
+- Button hover states.
+- Navigation hover effects.
+- Card hover elevation.
+- Image zoom effects.
+- Dropdown transitions.
+- Modal animations.
+- Gallery transitions.
+- Loading indicators.
+
+### Performance and accessibility
+
+- Prefer CSS transitions for simple effects.
+- Use a suitable animation library only when justified.
+- Respect reduced-motion preferences.
+- Avoid excessive continuous animation.
+- Keep mobile performance smooth.
+- Do not animate every element.
+- Avoid animation-related layout shifts.
+
+Every animation must serve a visual or functional purpose.
+
+---
+
+# 8. HOMEPAGE — THE MAIN DIGITAL EXPERIENCE
+
+Create a powerful, cinematic homepage.
+
+The homepage is the most important public-facing page.
+
+### Section 1: Hero
+
+Create a premium full-width football hero experience.
+
+It must contain:
+
+- WEMA FC logo.
+- Official club name.
+- Primary tagline.
+- Secondary tagline.
+- Strong headline.
+- Supporting description.
+- Primary call-to-action.
+- Secondary call-to-action.
+
+The hero should communicate club pride and identity immediately.
+
+**Critical photograph requirement:**
+
+I will supply an authentic WEMA FC team photograph.
+
+Use the actual photograph as the main hero image when provided.
+
+Do not generate imaginary WEMA FC players.
+
+Do not substitute generic football stock photographs for the actual club team.
+
+Do not alter players' identities or faces.
+
+Until the photograph is supplied, use a clearly replaceable temporary visual.
+
+Provide:
+
+- Responsive cropping.
+- Adjustable focal positioning.
+- Readable text overlays.
+- Appropriate image compression.
+- Mobile-specific positioning where necessary.
+- A dark overlay if required for readability.
+
+### Section 2: Club introduction
+
+Introduce WEMA FC and its identity.
+
+Communicate its establishment in 2010 and its presence in Benane Town, Garissa County, Kenya.
+
+### Section 3: Club achievements
+
+Show verified achievements.
+
+The two 2026 trophies must be represented without inventing their names or details.
+
+Provide editable trophy records.
+
+### Section 4: Latest news
+
+Display recent club announcements and verified news.
+
+### Section 5: Upcoming fixtures
+
+Show upcoming matches where verified fixture data exists.
+
+Do not fabricate match schedules.
+
+### Section 6: Latest results
+
+Display verified match results.
+
+### Section 7: Team spotlight
+
+Feature available players and team members.
+
+Do not create fake player profiles.
+
+### Section 8: Club history
+
+Introduce the club's journey from 2010 onwards.
+
+### Section 9: Media highlights
+
+Display photographs, videos and club moments.
+
+### Section 10: Supporters and community
+
+Celebrate the club's relationship with its supporters and community.
+
+### Section 11: Sponsors and partners
+
+Display verified sponsors and partners.
+
+### Section 12: Final call-to-action
+
+Encourage visitors to explore the club, follow its activities and connect with WEMA FC.
+
+### Footer
+
+Include:
+
+- Club identity.
+- Navigation links.
+- Contact information.
+- Social media links.
+- Important pages.
+- Copyright information.
+- Privacy policy.
+- Terms and conditions.
+
+Do not invent contact details or social media accounts.
+
+---
+
+# 9. COMPLETE WEBSITE PAGES
+
+Build a consistent and functional navigation system.
+
+The following pages must be implemented.
+
+## A. HOME
+
+The complete homepage described above.
+
+## B. ABOUT WEMA FC
+
+Include:
+
+- Club introduction.
+- Identity.
+- Vision.
+- Mission.
+- Values.
+- Establishment.
+- Location.
+- Club objectives.
+
+All information must be editable.
+
+## C. CLUB HISTORY
+
+Build a historical archive organized chronologically.
+
+Include:
+
+- Club origins.
+- Historical milestones.
+- Important seasons.
+- Historical photographs.
+- Major events.
+- Achievements.
+- Important contributors.
+
+Provide a timeline interface.
+
+Never invent missing historical information.
+
+## D. TROPHY CABINET
+
+Create a visually impressive trophy archive.
+
+Features:
+
+- Trophy gallery.
+- Competition name.
+- Season or year.
+- Achievement.
+- Description.
+- Photograph.
+- Historical context.
+
+Allow authorized administrators to add, edit and archive trophy records.
+
+## E. TEAMS AND PLAYERS
+
+Create player profiles with:
+
+- Player photograph.
+- Full name.
+- Position.
+- Squad number.
+- Biography.
+- Season.
+- Team.
+- Statistics where verified.
+- Profile status.
+
+Provide filters and search.
+
+Protect personal information, particularly for minors.
+
+Do not publish sensitive personal details.
+
+## F. FIXTURES AND RESULTS
+
+Create:
+
+- Upcoming fixtures.
+- Match results.
+- Match details.
+- Competition information.
+- Match photographs.
+- Match reports.
+
+Do not fabricate match data.
+
+Provide a clear distinction between scheduled, completed, postponed and cancelled matches.
+
+## G. SEASONS ARCHIVE
+
+Allow visitors to explore previous seasons.
+
+Include verified:
+
+- Season records.
+- Team rosters.
+- Competitions.
+- Results.
+- Achievements.
+- Photographs.
+- Historical statistics.
+
+## H. MEDIA CENTRE
+
+Create a professional media gallery.
+
+Support:
+
+- Photographs.
+- Videos.
+- Training images.
+- Matchday images.
+- Trophy celebrations.
+- Club events.
+- Historical photographs.
+
+Provide category filtering and responsive image viewing.
+
+## I. NEWSROOM
+
+Create a professional club news platform.
+
+Include:
+
+- News articles.
+- Announcements.
+- Match reports.
+- Club updates.
+- Community stories.
+- Featured articles.
+
+Support article images, publication dates, categories and author information.
+
+## J. HALL OF FAME
+
+Create an archive for verified individuals who have made meaningful contributions to WEMA FC.
+
+Include:
+
+- Profile photographs.
+- Biographies.
+- Contributions.
+- Achievements.
+- Historical context.
+
+Do not invent inductees.
+
+## K. COMMUNITY AND SUPPORTERS
+
+Celebrate the club's community.
+
+Include:
+
+- Supporter stories.
+- Community events.
+- Club initiatives.
+- Participation opportunities.
+- Supporter photographs, where permission exists.
+
+## L. CLUB MANAGEMENT
+
+Display verified management information.
+
+Include:
+
+- Officials.
+- Roles.
+- Responsibilities.
+- Biographies.
+- Photographs.
+
+Keep unconfirmed positions editable and unpublished until verified.
+
+## M. SPONSORS AND PARTNERS
+
+Provide a professional sponsor showcase.
+
+Include:
+
+- Organization name.
+- Logo.
+- Description.
+- Partnership information.
+- Website link.
+
+Only display confirmed sponsors and partners.
+
+## N. CONTACT
+
+Create a working contact page.
+
+Include:
+
+- Contact form.
+- Name.
+- Email.
+- Subject.
+- Message.
+- Submission feedback.
+
+Validate form inputs.
+
+Store submissions securely.
+
+Do not expose private contact information.
+
+Implement spam protection and appropriate data retention.
+
+---
+
+# 10. CENTRALIZED MEDIA MANAGEMENT SYSTEM
+
+This is a mandatory platform feature.
+
+Create a centralized administrator-controlled media library.
+
+The website currently uses AI-generated images and placeholders.
+
+I intend to replace them with authentic WEMA FC photographs.
+
+The process must not require source-code editing.
+
+### Media dashboard
+
+Administrators must be able to:
+
+- Upload photographs.
+- Preview before publishing.
+- Replace existing images.
+- Categorize media.
+- Add captions.
+- Add descriptions.
+- Add alternative text.
+- Adjust cropping.
+- Adjust focal position.
+- Publish and unpublish images.
+- Archive images.
+- Restore archived images.
+- Review previous versions.
+
+### Media categories
+
+Include:
+
+1. Club logo.
+2. Homepage hero.
+3. Players.
+4. Coaches.
+5. Management.
+6. Trophies.
+7. Historical photographs.
+8. Matches.
+9. Training.
+10. News.
+11. Community.
+12. Supporters.
+13. Sponsors.
+14. Other media.
+
+### Firebase Storage
+
+Use Firebase Storage for actual image files when configured.
+
+### Cloud Firestore
+
+Store metadata, relationships, categories, publication state and image references in Firestore.
+
+Do not store large image files directly in Firestore.
+
+### Dynamic image replacement
+
+When an administrator replaces an image:
+
+- The relevant website section must update.
+- The replacement must persist after refresh.
+- Previous versions should remain recoverable.
+- The public website must show the published image.
+- Failed image loads must have a fallback.
+
+Do not build decorative controls that do not work.
+
+---
+
+# 11. ADMINISTRATOR DASHBOARD
+
+Build a secure, professional content management dashboard.
+
+It must be separate from the public website.
+
+### Dashboard overview
+
+Display relevant information such as:
+
+- Total published articles.
+- Total players.
+- Total media items.
+- Total trophies.
+- Upcoming fixtures.
+- Recent content changes.
+- Pending content.
+- Recent administrator activity.
+
+Only show figures derived from actual database records.
+
+### Content management
+
+Allow authorized administrators to manage:
+
+- News.
+- Players.
+- Teams.
+- Fixtures.
+- Results.
+- Trophies.
+- Historical records.
+- Media.
+- Sponsors.
+- Club management information.
+- Community content.
+
+### Publishing workflow
+
+Where appropriate, support:
+
+- Draft.
+- Pending review.
+- Published.
+- Archived.
+
+Changes should not appear publicly until they are published, except where an explicitly defined workflow allows otherwise.
+
+### Audit history
+
+Record important administrator actions:
+
+- User who performed the action.
+- Action performed.
+- Relevant record.
+- Date and time.
+
+Avoid destructive deletion of important historical records.
+
+---
+
+# 12. AUTHENTICATION AND SECURITY
+
+Implement secure administrator authentication using Firebase Authentication.
+
+Use role-based permissions.
+
+Suggested roles:
+
+### Super Administrator
+
+Full control of platform configuration, administrator management and content.
+
+### Club Administrator
+
+Management of approved club content and media.
+
+### Content Editor
+
+Permission to create and edit assigned content.
+
+Requirements:
+
+- Protected administrator routes.
+- Secure authorization checks.
+- Firestore security rules.
+- Storage security rules.
+- Server-side validation where required.
+- Safe handling of authentication sessions.
+- Input validation.
+- Protection against unauthorized data modification.
+- Secure secrets management.
+- Appropriate error handling.
+- Audit logs.
+
+Never grant administrator access to every registered user.
+
+Never rely only on frontend visibility controls for security.
+
+Do not expose service-account keys or private credentials.
+
+---
+
+# 13. DATABASE ARCHITECTURE
+
+Design a clean and maintainable Firestore data structure.
+
+Potential collections include:
+
+- users
+- adminRoles
+- clubSettings
+- players
+- teams
+- trophies
+- fixtures
+- results
+- seasons
+- news
+- historicalRecords
+- media
+- sponsors
+- management
+- community
+- contactSubmissions
+- auditLogs
+
+These are proposed collections, not a requirement to create unnecessary duplicates.
+
+Use suitable:
+
+- Document IDs.
+- Timestamps.
+- References.
+- Publication states.
+- Validation.
+- Query patterns.
+- Indexes.
+- Ownership information.
+
+Avoid inefficient queries and excessive database reads.
+
+Preserve data integrity.
+
+---
+
+# 14. ALL BUTTONS AND INTERACTIVE FEATURES MUST WORK
+
+This is a critical requirement.
+
+Do not produce a visually impressive website with fake functionality.
+
+Every visible button, link, menu and interactive element must have a defined working behaviour.
+
+Examples:
+
+- Logo returns to homepage.
+- Navigation links open the correct pages.
+- Mobile menu opens and closes.
+- Search returns relevant results.
+- Filters actually filter content.
+- Player cards open player profiles.
+- Trophy cards open trophy details.
+- News cards open articles.
+- Gallery items open image viewers.
+- Contact forms submit and provide feedback.
+- Admin login authenticates users.
+- Upload buttons upload actual files.
+- Save buttons persist changes.
+- Publish buttons update publication status.
+- Archive buttons perform the correct action.
+- Restore buttons restore archived content.
+- Social media links open verified destinations.
+- Dropdowns work with keyboard and touch.
+- Modal windows open and close correctly.
+
+Do not use placeholder links such as "#".
+
+Do not display buttons that have no implemented action.
+
+If a feature depends on missing configuration, clearly identify it and do not pretend it is functional.
+
+---
+
+# 15. RESPONSIVE DESIGN
+
+The entire platform must work across:
+
+- Desktop.
+- Laptop.
+- Tablet.
+- Android smartphones.
+- iPhones.
+- Small mobile screens.
+
+Prioritize mobile-first development.
+
+Test:
+
+- Navigation.
+- Hero layout.
+- Image cropping.
+- Card grids.
+- Tables.
+- Forms.
+- Galleries.
+- Admin dashboard.
+- Typography.
+- Footer.
+
+Avoid horizontal overflow.
+
+Make buttons comfortable to tap.
+
+Maintain readable text sizes.
+
+---
+
+# 16. ACCESSIBILITY
+
+Follow WCAG 2.2 AA principles where practical.
+
+Implement:
+
+- Semantic HTML.
+- Keyboard navigation.
+- Visible focus states.
+- Meaningful alternative text.
+- Proper form labels.
+- Accessible contrast.
+- Screen-reader-friendly controls.
+- Reduced-motion support.
+- Clear error messages.
+
+Accessibility must be considered throughout the implementation, not added as an afterthought.
+
+---
+
+# 17. PERFORMANCE AND SEO
+
+Optimize the platform for real-world visitors using mobile devices and varying internet speeds.
+
+Implement:
+
+- Responsive images.
+- Lazy loading.
+- Image compression.
+- Efficient component rendering.
+- Code splitting where useful.
+- Sensible caching.
+- Loading states.
+- Error boundaries.
+- Search-engine-friendly page titles.
+- Meta descriptions.
+- Open Graph metadata.
+- Sitemap.
+- Robots.txt.
+- Descriptive URLs.
+- Structured data where appropriate.
+
+Avoid unnecessary large libraries and oversized assets.
+
+---
+
+# 18. PRIVACY AND RESPONSIBLE CLUB DATA MANAGEMENT
+
+The platform may eventually contain information about young players.
+
+Therefore:
+
+- Do not expose private personal details.
+- Do not publish sensitive information about minors.
+- Obtain appropriate consent for identifiable photographs where required.
+- Provide appropriate privacy notices.
+- Restrict access to private administrative records.
+- Use secure contact-form handling.
+- Follow applicable Kenyan data-protection requirements.
+
+Never treat public visibility as automatic permission to publish someone's personal information.
+
+---
+
+# 19. PROFESSIONAL FOOTBALL WEBSITE EXPERIENCE
+
+The website should feel alive and current.
+
+Create a consistent football atmosphere using:
+
+- Authentic club photography.
+- Strong editorial headlines.
+- Premium matchday layouts.
+- Refined trophy presentations.
+- Player profile photography.
+- Historical timeline presentations.
+- Professional news cards.
+- Carefully designed statistics.
+- Subtle motion effects.
+- Strong calls to action.
+
+Do not overuse generic stadium photographs.
+
+The club's authentic identity must remain the primary visual focus.
+
+---
+
+# 20. QUALITY ASSURANCE AND TESTING
+
+Before declaring any feature complete, test it.
+
+### Functional testing
+
+Verify:
+
+- Every route.
+- Every button.
+- Every form.
+- Every menu.
+- Every filter.
+- Every search function.
+- Authentication.
+- Role permissions.
+- Media uploads.
+- Image replacements.
+- Data persistence.
+- Publishing.
+- Archiving.
+- Restoring.
+
+### Security testing
+
+Verify:
+
+- Unauthorized users cannot access admin functions.
+- Editors cannot perform administrator-only actions.
+- Firestore rules protect private records.
+- Storage rules restrict unauthorized uploads.
+- Secrets are not exposed.
+- Inputs are validated.
+
+### Responsive testing
+
+Test representative desktop, tablet and mobile screen sizes.
+
+### Performance testing
+
+Check:
+
+- Image loading.
+- Page loading.
+- Navigation responsiveness.
+- Layout shifts.
+- Console errors.
+- Failed network requests.
+
+Do not report tests as passed unless they have actually been performed.
+
+Maintain a list of known limitations.
+
+---
+
+# 21. PROJECT DEVELOPMENT STRATEGY
+
+Build in carefully controlled phases.
+
+Do not attempt to generate everything in one uncontrolled operation.
+
+### PHASE 1 — Foundation
+
+- Confirm the project architecture.
+- Establish the design system.
+- Configure routing.
+- Build the main navigation.
+- Establish reusable components.
+- Create the homepage structure.
+
+### PHASE 2 — Visual experience
+
+- Complete the homepage.
+- Implement visual identity.
+- Implement responsive layouts.
+- Implement animation system.
+- Test interactions.
+
+### PHASE 3 — Public content pages
+
+- About.
+- History.
+- Trophy cabinet.
+- Players.
+- Fixtures.
+- Results.
+- Seasons.
+- Newsroom.
+- Media centre.
+- Hall of Fame.
+- Community.
+- Management.
+- Sponsors.
+- Contact.
+
+### PHASE 4 — Firebase architecture
+
+- Connect the correct Firebase project.
+- Configure Firestore.
+- Configure Authentication.
+- Configure Storage where available.
+- Design security rules.
+- Verify persistence.
+
+### PHASE 5 — Administrator platform
+
+- Authentication.
+- Roles.
+- Dashboard.
+- Content management.
+- Media management.
+- Publishing workflows.
+- Audit logs.
+
+### PHASE 6 — Full integration
+
+- Connect all public pages to actual data.
+- Connect media records.
+- Implement dynamic image replacement.
+- Implement real forms and actions.
+
+### PHASE 7 — Quality assurance
+
+- Test all functionality.
+- Test security.
+- Test mobile responsiveness.
+- Optimize performance.
+- Correct errors.
+
+### PHASE 8 — Deployment
+
+- Prepare production configuration.
+- Review security rules.
+- Verify environment variables.
+- Deploy.
+- Test the live application.
+- Document how future updates will be made.
+
+---
+
+# 22. DEVELOPMENT DISCIPLINE
+
+Follow these rules strictly:
+
+1. Do not generate a generic football template.
+2. Do not sacrifice functionality for appearance.
+3. Do not invent club information.
+4. Do not create fake players or achievements.
+5. Do not hardcode content that should be editable.
+6. Do not expose secrets.
+7. Do not weaken security rules.
+8. Do not delete working functionality unnecessarily.
+9. Do not create nonfunctional buttons.
+10. Do not claim completion without testing.
+11. Use reusable components.
+12. Keep the code maintainable.
+13. Avoid unnecessary dependencies.
+14. Explain important architectural decisions.
+15. Preserve data and historical records.
+16. Maintain a consistent visual identity.
+17. Optimize for mobile devices.
+18. Keep the system suitable for future development.
+
+When changing existing files, inspect their current contents first.
+
+Avoid replacing entire files unnecessarily.
+
+Make focused, logically grouped changes.
+
+After each development phase, report:
+
+- What was implemented.
+- Files created or modified.
+- What is working.
+- What was tested.
+- What remains incomplete.
+- Any manual configuration required.
+- Any cost implications.
+
+---
+
+# 23. HOW TO WORK WITH ME
+
+I am learning software development while building WEMA FC.
+
+Act as my senior developer and technical mentor.
+
+Use simple, clear English.
+
+Explain technical decisions in understandable language.
+
+Do not overwhelm me with unnecessary theory.
+
+Give precise instructions when I need to perform manual actions.
+
+Do not silently skip important configuration steps.
+
+Do not pretend a feature is complete if it still needs setup.
+
+Work one major phase at a time.
+
+After completing a major phase, stop and present the results before proceeding to the next phase.
+
+I will confirm when we are ready to continue.
+
+---
+
+# 24. IMMEDIATE FIRST INSTRUCTION
+
+Start by creating the project architecture and professional implementation plan.
+
+Before generating the complete application:
+
+1. Confirm the selected frontend and backend architecture.
+2. Identify Firebase services that need configuration.
+3. Propose the visual identity and design system.
+4. Explain the planned navigation and page structure.
+5. Identify the core reusable components.
+6. Explain the database architecture.
+7. Explain the authentication and permissions model.
+8. Present the development phases.
+9. Identify any manual actions or costs that I should understand before proceeding.
+
+Do not invent Firebase project IDs or credentials.
+
+Do not use imaginary club photographs as authentic WEMA FC photographs.
+
+Do not create fake club records.
+
+Do not deploy without my approval.
+
+After presenting the plan, begin Phase 1 only when the required configuration is ready.
+
+---
+
+# FINAL PRODUCT STANDARD
+
+The finished WEMA FC platform must be:
+
+- Professionally designed.
+- Fully responsive.
+- Visually distinctive.
+- Rich in authentic club identity.
+- Functionally complete.
+- Secure.
+- Data-driven.
+- Easy to maintain.
+- Accessible.
+- Performance-conscious.
+- Historically responsible.
+- Ready to grow with the club.
+
+This is not a temporary student demonstration.
+
+This is intended to become the official digital home and lasting historical archive of WEMA FC.
+
+**WEMA FC — HONOURING OUR PAST. CELEBRATING OUR PRESENT. BUILDING OUR FUTURE.**
+
+**A LEGACY IN MOTION.**

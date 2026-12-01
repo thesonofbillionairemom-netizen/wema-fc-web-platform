@@ -14,7 +14,6 @@
 [![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
 [![Firebase](https://img.shields.io/badge/Firebase-Platform-FFCA28?logo=firebase&logoColor=111827)](https://firebase.google.com/)
 [![PWA](https://img.shields.io/badge/Progressive_Web_App-Enabled-5A0FC8)](https://web.dev/explore/progressive-web-apps)
-[![License](https://img.shields.io/badge/License-Proprietary-lightgrey)](#project-status)
 
 **Established 2010 · Benane Town, Garissa County, Kenya**
 

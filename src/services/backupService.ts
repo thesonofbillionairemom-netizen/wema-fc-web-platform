@@ -56,26 +56,26 @@ export async function exportClubArchiveBackup(actor: {
     newsSnap,
     auditSnap,
   ] = await Promise.all([
-    getDoc(doc(db, 'platformOwnership', 'owner')).catch(() => null),
-    getDoc(doc(db, 'clubSettings', 'main')).catch(() => null),
-    getDoc(doc(db, 'clubSettings', 'draft')).catch(() => null),
-    getDocs(collection(db, 'adminRoles')).catch(() => null),
-    getDocs(collection(db, 'customRoles')).catch(() => null),
-    getDocs(collection(db, 'trophies')).catch(() => null),
-    getDocs(collection(db, 'media')).catch(() => null),
-    getDocs(collection(db, 'players')).catch(() => null),
-    getDocs(collection(db, 'hallOfFame')).catch(() => null),
-    getDocs(collection(db, 'historyMilestones')).catch(() => null),
-    getDocs(collection(db, 'lineups')).catch(() => null),
-    getDocs(collection(db, 'fixtures')).catch(() => null),
-    getDocs(collection(db, 'news')).catch(() => null),
-    getDocs(collection(db, 'auditLogs')).catch(() => null),
+    getDoc(doc(db, 'platformOwnership', 'owner')),
+    getDoc(doc(db, 'clubSettings', 'main')),
+    getDoc(doc(db, 'clubSettings', 'draft')),
+    getDocs(collection(db, 'adminRoles')),
+    getDocs(collection(db, 'customRoles')),
+    getDocs(collection(db, 'trophies')),
+    getDocs(collection(db, 'media')),
+    getDocs(collection(db, 'players')),
+    getDocs(collection(db, 'hallOfFame')),
+    getDocs(collection(db, 'historyMilestones')),
+    getDocs(collection(db, 'lineups')),
+    getDocs(collection(db, 'fixtures')),
+    getDocs(collection(db, 'news')),
+    getDocs(collection(db, 'auditLogs')),
   ]);
 
-  const mapDocs = (snap: { docs: Array<{ id: string; data: () => unknown }> } | null) =>
-    snap
-      ? snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }))
-      : [];
+  // A backup must be complete or fail visibly. Never convert a failed read into
+  // an empty collection, because that would create a misleading partial backup.
+  const mapDocs = (snap: { docs: Array<{ id: string; data: () => unknown }> }) =>
+    snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }));
 
   const collections = {
     platformOwnership: ownershipSnap?.exists() ? ownershipSnap.data() : null,
@@ -155,28 +155,26 @@ export async function exportClubArchiveBackup(actor: {
 export async function fetchArchivedContentSummary(): Promise<ArchivedRecordItem[]> {
   const results: ArchivedRecordItem[] = [];
 
+  // Do not silently omit a collection: an incomplete archive list could lead
+  // an administrator to believe that records do not exist.
   await Promise.all(
     CONTENT_COLLECTIONS.map(async (cfg) => {
-      try {
-        const snap = await getDocs(
-          query(collection(db, cfg.name), where('status', '==', 'archived')),
-        );
-        for (const d of snap.docs) {
-          const data = d.data();
-          const rawTitle = data[cfg.titleField];
-          const title =
-            cfg.name === 'fixtures'
-              ? `WEMA FC vs ${String(rawTitle || d.id)}`
-              : String(rawTitle || d.id);
-          results.push({
-            collectionName: cfg.name,
-            collectionLabel: cfg.label,
-            id: d.id,
-            title,
-          });
-        }
-      } catch {
-        // Skip collections unreadable by current permissions
+      const snap = await getDocs(
+        query(collection(db, cfg.name), where('status', '==', 'archived')),
+      );
+      for (const d of snap.docs) {
+        const data = d.data();
+        const rawTitle = data[cfg.titleField];
+        const title =
+          cfg.name === 'fixtures'
+            ? `WEMA FC vs ${String(rawTitle || d.id)}`
+            : String(rawTitle || d.id);
+        results.push({
+          collectionName: cfg.name,
+          collectionLabel: cfg.label,
+          id: d.id,
+          title,
+        });
       }
     }),
   );

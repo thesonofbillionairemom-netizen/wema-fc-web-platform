@@ -41,11 +41,11 @@ bun run dev
 Run the available checks:
 
 ~~~bash
-bun run lint
+bun run typecheck
 bun run build
 ~~~
 
-The current **lint** script runs TypeScript's no-emit check. Do not describe it as a complete ESLint run.
+The **typecheck** script runs TypeScript's no-emit check. It is not a full ESLint analysis.
 
 ## Code expectations
 

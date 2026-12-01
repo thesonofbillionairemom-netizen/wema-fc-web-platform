@@ -26,6 +26,11 @@ service cloud.firestore {
         && request.auth.token.email is string;
     }
 
+    function isDesignatedOwnerEmail() {
+      return isVerifiedUser()
+        && request.auth.token.email.lower() == 'thesonofbillionairemom@gmail.com';
+    }
+
     function ownershipPath() {
       return /databases/$(database)/documents/platformOwnership/owner;
     }
@@ -39,9 +44,10 @@ service cloud.firestore {
     }
 
     function isOwner() {
-      return isVerifiedUser()
+      return isDesignatedOwnerEmail()
         && hasOwnershipDoc()
-        && get(ownershipPath()).data.ownerUid == request.auth.uid;
+        && get(ownershipPath()).data.ownerUid == request.auth.uid
+        && get(ownershipPath()).data.ownerEmail.lower() == 'thesonofbillionairemom@gmail.com';
     }
 
     function hasActiveRole() {
@@ -59,7 +65,7 @@ service cloud.firestore {
 
     function isSuperAdmin() {
       return isOwner()
-        || (!hasOwnershipDoc() && isExistingSuperAdminDoc());
+        || (!hasOwnershipDoc() && isExistingSuperAdminDoc() && isDesignatedOwnerEmail());
     }
 
     function isActiveAdmin() {
@@ -557,10 +563,11 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isValidId(docId)
         && docId == 'owner'
-        && isVerifiedUser()
+        && isDesignatedOwnerEmail()
         && isValidPlatformOwnership(incoming())
         && incoming().ownerUid == request.auth.uid
         && incoming().ownerEmail == request.auth.token.email
+        && incoming().ownerEmail.lower() == 'thesonofbillionairemom@gmail.com'
         && incoming().immutableLock == true
         && incoming().establishedAt == request.time
         && !exists(ownershipPath());
@@ -586,6 +593,9 @@ service cloud.firestore {
           // Case A: Atomic Initial Owner Lock (writes /platformOwnership/owner in same batch)
           (
             userId == request.auth.uid
+            && isDesignatedOwnerEmail()
+            && incoming().email == request.auth.token.email
+            && incoming().email.lower() == 'thesonofbillionairemom@gmail.com'
             && incoming().role == 'super_admin'
             && incoming().active == true
             && incoming().createdBy == request.auth.uid
@@ -595,6 +605,7 @@ service cloud.firestore {
               || (
                 !hasOwnershipDoc()
                 && getAfter(ownershipPath()).data.ownerUid == request.auth.uid
+                && getAfter(ownershipPath()).data.ownerEmail.lower() == 'thesonofbillionairemom@gmail.com'
                 && getAfter(ownershipPath()).data.immutableLock == true
               )
             )

@@ -143,9 +143,16 @@ export function PWAProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Register VitePWA service worker and listen safely for version updates
+  // Register VitePWA service worker in production; clean up any stale dev workers in development
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+      return;
+    }
+    if (!import.meta.env.PROD) {
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((reg) => reg.unregister())))
+        .catch(() => undefined);
       return;
     }
     try {

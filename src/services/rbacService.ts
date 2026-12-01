@@ -94,28 +94,52 @@ export async function verifyRecentOwnerReauth(user: User): Promise<{
   }
 }
 
-export async function fetchPlatformOwnership(): Promise<PlatformOwnershipRecord | null> {
+export const DESIGNATED_OWNER_EMAIL = 'thesonofbillionairemom@gmail.com';
+
+export type PlatformOwnershipStatus = 'unclaimed' | 'claimed' | 'restricted';
+
+export interface PlatformOwnershipState {
+  status: PlatformOwnershipStatus;
+  record: PlatformOwnershipRecord | null;
+  error?: string;
+}
+
+export async function fetchPlatformOwnershipState(): Promise<PlatformOwnershipState> {
   const path = 'platformOwnership/owner';
   try {
     const snap = await getDoc(doc(db, 'platformOwnership', 'owner'));
-    if (!snap.exists()) return null;
+    if (!snap.exists()) {
+      return { status: 'unclaimed', record: null };
+    }
     const data = snap.data();
     return {
-      ownerUid: String(data.ownerUid ?? ''),
-      ownerEmail: String(data.ownerEmail ?? ''),
-      ownerDisplayName: String(data.ownerDisplayName ?? 'Platform Owner'),
-      immutableLock: Boolean(data.immutableLock),
-      recoveryStrategy: data.recoveryStrategy ? String(data.recoveryStrategy) : undefined,
-      establishedAt: timestampToIso(data.establishedAt),
+      status: 'claimed',
+      record: {
+        ownerUid: String(data.ownerUid ?? ''),
+        ownerEmail: String(data.ownerEmail ?? ''),
+        ownerDisplayName: String(data.ownerDisplayName ?? 'Platform Owner'),
+        immutableLock: Boolean(data.immutableLock),
+        recoveryStrategy: data.recoveryStrategy ? String(data.recoveryStrategy) : undefined,
+        establishedAt: timestampToIso(data.establishedAt),
+      },
     };
   } catch (error) {
-    // Unprivileged signed-in users cannot inspect the owner doc once it exists
     const raw = error instanceof Error ? error.message : String(error);
     if (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions')) {
-      return null;
+      return {
+        status: 'restricted',
+        record: null,
+        error:
+          'Platform ownership has already been established and is restricted to authorized administrators.',
+      };
     }
     handleFirestoreError(error, OperationType.GET, path);
   }
+}
+
+export async function fetchPlatformOwnership(): Promise<PlatformOwnershipRecord | null> {
+  const state = await fetchPlatformOwnershipState();
+  return state.record;
 }
 
 export async function claimPlatformOwnershipAtomic(
@@ -125,6 +149,11 @@ export async function claimPlatformOwnershipAtomic(
 ): Promise<void> {
   if (!user.email || !user.emailVerified) {
     throw new Error('Verified Google email address is required before establishing ownership.');
+  }
+  if (user.email.trim().toLowerCase() !== DESIGNATED_OWNER_EMAIL) {
+    throw new Error(
+      'Permanent platform ownership is restricted to the designated WEMA FC owner account.',
+    );
   }
 
   const token = await user.getIdToken();
@@ -136,7 +165,6 @@ export async function claimPlatformOwnershipAtomic(
     },
     body: JSON.stringify({
       setupCode,
-      syncExistingOwner,
     }),
   });
 

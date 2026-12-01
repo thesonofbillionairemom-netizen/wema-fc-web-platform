@@ -91,16 +91,10 @@ export default defineConfig(() => {
                 },
               },
             },
-            {
-              // Never cache Firebase Auth, Firestore, or admin APIs in the service worker
-              urlPattern:
-                /^https:\/\/(firestore|identitytoolkit|securetoken|firebaseinstallations|www\.googleapis)\.googleapis\.com\/.*/i,
-              handler: 'NetworkOnly',
-            },
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),

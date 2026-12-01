@@ -108,6 +108,7 @@ export default function AdminPortalPage() {
     user,
     adminProfile,
     ownership,
+    ownershipStatus,
     serverSetupState,
     role,
     isOwner,
@@ -881,11 +882,15 @@ export default function AdminPortalPage() {
                   <span>Access Restricted</span>
                 </div>
                 <h2 className="type-card-title uppercase text-[#0B162C]">
-                  Account Not Authorized for Administration
+                  {ownershipStatus === 'restricted'
+                    ? 'Platform Ownership Already Established'
+                    : 'Account Not Authorized for Administration'}
                 </h2>
                 <p className="font-sans text-sm leading-relaxed text-slate-600 sm:text-base">
-                  Signed in as <strong>{user.email}</strong>, which does not hold an active role or
-                  matching pending invitation in WEMA FC&apos;s administrator registry.
+                  Signed in as <strong>{user.email}</strong>.{' '}
+                  {ownershipStatus === 'restricted'
+                    ? 'WEMA FC platform ownership is already locked and cannot be claimed again. Only the verified Platform Owner or invited administrators may access this portal.'
+                    : 'This Google account does not hold an active administrator role, matching pending invitation, or designated platform-owner authorization.'}
                 </p>
                 {linkedInvite &&
                   user.email &&

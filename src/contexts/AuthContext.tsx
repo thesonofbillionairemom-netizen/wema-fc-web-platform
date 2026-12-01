@@ -29,10 +29,12 @@ import {
 import {
   acceptAdminInvitation,
   claimPlatformOwnershipAtomic,
+  DESIGNATED_OWNER_EMAIL,
   fetchMyPendingInvitations,
-  fetchPlatformOwnership,
+  fetchPlatformOwnershipState,
   fetchServerOwnerSetupState,
   logSecurityEvent,
+  PlatformOwnershipStatus,
   ServerOwnerSetupState,
   verifyRecentOwnerReauth,
 } from '@/src/services/rbacService';
@@ -43,6 +45,7 @@ interface AuthContextValue {
   user: User | null;
   adminProfile: AdminRoleProfile | null;
   ownership: PlatformOwnershipRecord | null;
+  ownershipStatus: PlatformOwnershipStatus;
   serverSetupState: ServerOwnerSetupState;
   role: AdminRoleType | null;
   permissions: PermissionMap | null;
@@ -111,6 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [adminProfile, setAdminProfile] = useState<AdminRoleProfile | null>(null);
   const [inactiveProfile, setInactiveProfile] = useState<AdminRoleProfile | null>(null);
   const [ownership, setOwnership] = useState<PlatformOwnershipRecord | null>(null);
+  const [ownershipStatus, setOwnershipStatus] = useState<PlatformOwnershipStatus>('restricted');
   const [serverSetupState, setServerSetupState] = useState<ServerOwnerSetupState>({
     setupCodeConfigured: false,
     serverClaimRecorded: false,
@@ -137,6 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAdminProfile(null);
         setInactiveProfile(null);
         setOwnership(null);
+        setOwnershipStatus('restricted');
         setPendingInvitations([]);
         setAuthError('Your Google account email must be verified before accessing admin tools.');
         return;
@@ -147,14 +152,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const roleRef = doc(db, 'adminRoles', currentUser.uid);
 
       try {
-        const [roleSnap, ownerDoc, setupState, invites] = await Promise.all([
+        const [roleSnap, ownerState, setupState, invites] = await Promise.all([
           getDoc(roleRef),
-          fetchPlatformOwnership(),
+          fetchPlatformOwnershipState(),
           fetchServerOwnerSetupState(),
           fetchMyPendingInvitations(currentUser.email),
         ]);
 
+        const ownerDoc = ownerState.record;
         setOwnership(ownerDoc);
+        setOwnershipStatus(ownerState.status);
         setServerSetupState(setupState);
         setPendingInvitations(invites);
 
@@ -226,7 +233,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } else {
           setAdminProfile(null);
           setInactiveProfile(null);
-          if (invites.length === 0 && ownerDoc) {
+          if (ownerState.status === 'restricted' && invites.length === 0) {
+            setAuthError(
+              ownerState.error ||
+                'Platform ownership has already been established and is restricted to authorized administrators.',
+            );
+          }
+          if (invites.length === 0 && (ownerDoc || ownerState.status === 'restricted')) {
             logEventOncePerSession(`unauth:${currentUser.uid}`, () =>
               logSecurityEvent({
                 actorUid: currentUser.uid,
@@ -250,6 +263,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         setAdminProfile(null);
         setInactiveProfile(null);
+        setOwnershipStatus('restricted');
       } finally {
         setRoleLoading(false);
       }
@@ -266,6 +280,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAdminProfile(null);
         setInactiveProfile(null);
         setOwnership(null);
+        setOwnershipStatus('restricted');
         setPendingInvitations([]);
         setLastReauthVerifiedAt(null);
         setRoleLoading(false);
@@ -296,6 +311,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAdminProfile(null);
     setInactiveProfile(null);
     setOwnership(null);
+    setOwnershipStatus('restricted');
     setPendingInvitations([]);
     setLastReauthVerifiedAt(null);
   }
@@ -371,13 +387,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ? adminProfile.role
       : null;
 
+  const isDesignatedOwner = Boolean(
+    user?.emailVerified &&
+      user.email &&
+      user.email.trim().toLowerCase() === DESIGNATED_OWNER_EMAIL,
+  );
+
   const isOwner = Boolean(
     user && ownership && ownership.ownerUid === user.uid && role === 'super_admin',
   );
-  const isSuperAdmin = Boolean(isOwner || (!ownership && role === 'super_admin'));
-  const needsOwnershipSync = Boolean(user && !ownership && role === 'super_admin');
+  const isSuperAdmin = Boolean(isOwner || (!ownership && role === 'super_admin' && isDesignatedOwner));
+  const needsOwnershipSync = Boolean(
+    user && ownershipStatus === 'unclaimed' && !ownership && role === 'super_admin' && isDesignatedOwner,
+  );
   const ownerSetupRequired = Boolean(
-    !ownership && !serverSetupState.serverClaimRecorded && !adminProfile && !inactiveProfile,
+    ownershipStatus === 'unclaimed' &&
+      !ownership &&
+      !serverSetupState.serverClaimRecorded &&
+      !adminProfile &&
+      !inactiveProfile &&
+      isDesignatedOwner,
   );
 
   const permissions = adminProfile?.permissions ?? null;
@@ -405,6 +434,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         adminProfile,
         ownership,
+        ownershipStatus,
         serverSetupState,
         role,
         permissions,

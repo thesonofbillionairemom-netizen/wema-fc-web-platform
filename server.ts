@@ -139,6 +139,7 @@ async function verifyFirebaseIdToken(token: string): Promise<DecodedFirebaseToke
 }
 
 // Persistent server-side owner bootstrap lock (no hardcoded credentials)
+const DESIGNATED_OWNER_EMAIL = 'thesonofbillionairemom@gmail.com';
 const DATA_DIR = path.resolve(ROOT_DIR, '.data');
 const BOOTSTRAP_FILE = path.resolve(DATA_DIR, 'owner-bootstrap.json');
 
@@ -150,23 +151,24 @@ interface OwnerBootstrapState {
   claimedAt?: string;
 }
 
-function readBootstrapState(): OwnerBootstrapState {
+function readBootstrapStateFrom(filePath: string): OwnerBootstrapState {
   try {
-    if (!fs.existsSync(BOOTSTRAP_FILE)) {
+    if (!fs.existsSync(filePath)) {
       return { claimed: false };
     }
-    const raw = fs.readFileSync(BOOTSTRAP_FILE, 'utf8');
+    const raw = fs.readFileSync(filePath, 'utf8');
     return JSON.parse(raw) as OwnerBootstrapState;
   } catch {
     return { claimed: false };
   }
 }
 
-function writeBootstrapState(state: OwnerBootstrapState): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+function writeBootstrapStateTo(filePath: string, state: OwnerBootstrapState): void {
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
-  fs.writeFileSync(BOOTSTRAP_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
+  fs.writeFileSync(filePath, JSON.stringify(state, null, 2), { mode: 0o600 });
 }
 
 function hashPasscode(passcode: string, saltHex?: string): { hash: string; salt: string } {
@@ -176,13 +178,15 @@ function hashPasscode(passcode: string, saltHex?: string): { hash: string; salt:
 }
 
 function safeTimingEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
+  const digestA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const digestB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(digestA, digestB);
 }
 
-async function authenticateBearer(req: Request): Promise<DecodedFirebaseToken> {
+async function authenticateBearer(
+  req: Request,
+  verifyTokenFn: (token: string) => Promise<DecodedFirebaseToken> = verifyFirebaseIdToken,
+): Promise<DecodedFirebaseToken> {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) {
     throw new Error('Missing Authorization Bearer token.');
@@ -191,12 +195,22 @@ async function authenticateBearer(req: Request): Promise<DecodedFirebaseToken> {
   if (!token) {
     throw new Error('Empty Bearer token.');
   }
-  return verifyFirebaseIdToken(token);
+  return verifyTokenFn(token);
 }
 
-async function startServer() {
+export interface ApiAppOptions {
+  verifyIdTokenFn?: (token: string) => Promise<DecodedFirebaseToken>;
+  bootstrapFile?: string;
+  getEnvSetupCode?: () => string;
+}
+
+export function createApiApp(options: ApiAppOptions = {}): express.Express {
+  const verifyTokenFn = options.verifyIdTokenFn ?? verifyFirebaseIdToken;
+  const bootstrapFile = options.bootstrapFile ?? BOOTSTRAP_FILE;
+  const getEnvSetupCode =
+    options.getEnvSetupCode ?? (() => (process.env.OWNER_SETUP_CODE || '').trim());
+
   const app = express();
-  const httpServer = http.createServer(app);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '64kb' }));
 
@@ -205,8 +219,8 @@ async function startServer() {
   });
 
   app.get('/api/owner/setup-state', (_req: Request, res: Response) => {
-    const envCode = (process.env.OWNER_SETUP_CODE || '').trim();
-    const bootstrap = readBootstrapState();
+    const envCode = getEnvSetupCode();
+    const bootstrap = readBootstrapStateFrom(bootstrapFile);
     res.json({
       setupCodeConfigured: envCode.length > 0,
       serverClaimRecorded: Boolean(bootstrap.claimed),
@@ -214,82 +228,101 @@ async function startServer() {
   });
 
   app.post('/api/owner/authorize-claim', async (req: Request, res: Response) => {
+    let verifiedToken: DecodedFirebaseToken;
     try {
-      const verifiedToken = await authenticateBearer(req);
-      const body = (req.body || {}) as { setupCode?: unknown; syncExistingOwner?: unknown };
-      const envCode = (process.env.OWNER_SETUP_CODE || '').trim();
-      const bootstrap = readBootstrapState();
+      verifiedToken = await authenticateBearer(req, verifyTokenFn);
+    } catch (error) {
+      res.status(401).json({
+        authorized: false,
+        error: error instanceof Error ? error.message : 'Token verification failed.',
+      });
+      return;
+    }
 
-      // Sync mode: an existing super_admin record already verified in Firestore locks server state
-      if (body.syncExistingOwner === true && !bootstrap.claimed) {
-        writeBootstrapState({
-          claimed: true,
-          ownerUid: verifiedToken.sub,
-          claimedAt: new Date().toISOString(),
+    // Strict identity gate: only the designated verified Google account may claim ownership.
+    const verifiedEmail = (verifiedToken.email || '').trim().toLowerCase();
+    if (verifiedToken.email_verified !== true || verifiedEmail !== DESIGNATED_OWNER_EMAIL) {
+      res.status(403).json({
+        authorized: false,
+        error: 'Ownership claim is restricted to the designated WEMA FC owner Google account.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as { setupCode?: unknown };
+    const suppliedCode = typeof body.setupCode === 'string' ? body.setupCode.trim() : '';
+    const envCode = getEnvSetupCode();
+    const bootstrap = readBootstrapStateFrom(bootstrapFile);
+
+    if (envCode.length > 0) {
+      if (!suppliedCode || !safeTimingEqual(suppliedCode, envCode)) {
+        res.status(403).json({
+          authorized: false,
+          error: 'Invalid server owner setup authorization code.',
         });
-        res.json({ authorized: true, uid: verifiedToken.sub });
         return;
       }
+      writeBootstrapStateTo(bootstrapFile, {
+        claimed: true,
+        ownerUid: verifiedToken.sub,
+        claimedAt: new Date().toISOString(),
+      });
+      res.json({ authorized: true, uid: verifiedToken.sub });
+      return;
+    }
 
-      if (envCode.length > 0) {
-        if (typeof body.setupCode !== 'string' || !safeTimingEqual(body.setupCode.trim(), envCode)) {
-          res.status(403).json({
-            authorized: false,
-            error: 'Invalid server owner setup authorization code.',
-          });
-          return;
-        }
-        writeBootstrapState({
-          claimed: true,
-          ownerUid: verifiedToken.sub,
-          claimedAt: new Date().toISOString(),
-        });
-        res.json({ authorized: true, uid: verifiedToken.sub });
-        return;
-      }
-
-      // First-run setup mode when OWNER_SETUP_CODE env var is unset
-      if (bootstrap.claimed) {
-        if (bootstrap.ownerUid === verifiedToken.sub) {
-          res.json({ authorized: true, uid: verifiedToken.sub });
-          return;
-        }
+    // First-run setup mode when OWNER_SETUP_CODE env var is unset
+    if (bootstrap.claimed) {
+      if (bootstrap.ownerUid !== verifiedToken.sub) {
         res.status(403).json({
           authorized: false,
           error: 'Initial platform ownership has already been claimed on this server.',
         });
         return;
       }
-
-      if (typeof body.setupCode !== 'string' || body.setupCode.trim().length < 8) {
-        res.status(400).json({
+      if (bootstrap.passcodeHash && bootstrap.passcodeSalt) {
+        const derived = hashPasscode(suppliedCode, bootstrap.passcodeSalt).hash;
+        if (!suppliedCode || !safeTimingEqual(derived, bootstrap.passcodeHash)) {
+          res.status(403).json({
+            authorized: false,
+            error: 'Invalid owner bootstrap passcode.',
+          });
+          return;
+        }
+      } else {
+        res.status(403).json({
           authorized: false,
-          error: 'Create a strong owner setup recovery passcode (at least 8 characters).',
+          error: 'Initial platform ownership has already been claimed on this server.',
         });
         return;
       }
-
-      const { hash, salt } = hashPasscode(body.setupCode.trim());
-      writeBootstrapState({
-        claimed: true,
-        ownerUid: verifiedToken.sub,
-        passcodeHash: hash,
-        passcodeSalt: salt,
-        claimedAt: new Date().toISOString(),
-      });
-
       res.json({ authorized: true, uid: verifiedToken.sub });
-    } catch (error) {
-      res.status(401).json({
-        authorized: false,
-        error: error instanceof Error ? error.message : 'Token verification failed.',
-      });
+      return;
     }
+
+    if (suppliedCode.length < 8) {
+      res.status(400).json({
+        authorized: false,
+        error: 'Create a strong owner setup recovery passcode (at least 8 characters).',
+      });
+      return;
+    }
+
+    const { hash, salt } = hashPasscode(suppliedCode);
+    writeBootstrapStateTo(bootstrapFile, {
+      claimed: true,
+      ownerUid: verifiedToken.sub,
+      passcodeHash: hash,
+      passcodeSalt: salt,
+      claimedAt: new Date().toISOString(),
+    });
+
+    res.json({ authorized: true, uid: verifiedToken.sub });
   });
 
   app.post('/api/owner/verify-reauth', async (req: Request, res: Response) => {
     try {
-      const verifiedToken = await authenticateBearer(req);
+      const verifiedToken = await authenticateBearer(req, verifyTokenFn);
       const nowSec = Math.floor(Date.now() / 1000);
       const authTime = typeof verifiedToken.auth_time === 'number' ? verifiedToken.auth_time : 0;
       const ageSeconds = nowSec - authTime;
@@ -318,16 +351,50 @@ async function startServer() {
     }
   });
 
+  return app;
+}
+
+async function startServer() {
+  const app = createApiApp();
+  const httpServer = http.createServer(app);
+
   if (!IS_PRODUCTION) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
         hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
-        ws: { server: httpServer },
+        ws: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
       },
       appType: 'spa',
     });
+    if (process.env.DISABLE_HMR === 'true') {
+      app.get('/@vite/client', (req: Request, res: Response, next) => {
+        delete req.headers['accept-encoding'];
+        const originalEnd = res.end.bind(res);
+        const chunks: Buffer[] = [];
+        res.write = ((chunk: unknown) => {
+          if (chunk) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+          }
+          return true;
+        }) as typeof res.write;
+        res.end = ((chunk?: unknown) => {
+          if (chunk) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+          }
+          const body = Buffer.concat(chunks).toString('utf8');
+          const patched = body.replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            'void 0;',
+          );
+          res.removeHeader('Content-Length');
+          res.removeHeader('ETag');
+          return originalEnd(patched);
+        }) as typeof res.end;
+        next();
+      });
+    }
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(ROOT_DIR, 'dist');
@@ -342,7 +409,9 @@ async function startServer() {
   });
 }
 
-startServer().catch((error) => {
-  console.error('Failed to start WEMA FC server:', error);
-  process.exit(1);
-});
+if (process.env.WEMA_TEST_MODE !== '1') {
+  startServer().catch((error) => {
+    console.error('Failed to start WEMA FC server:', error);
+    process.exit(1);
+  });
+}

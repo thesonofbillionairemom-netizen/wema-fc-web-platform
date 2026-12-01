@@ -1,12 +1,31 @@
 import { FirebaseApp, getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { doc, getDocFromServer, getFirestore, initializeFirestore } from 'firebase/firestore';
 import { FirebaseStorage, getStorage, list, ref, StorageReference } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+function initClubFirestore(firebaseApp: FirebaseApp) {
+  try {
+    if (typeof window !== 'undefined') {
+      return initializeFirestore(
+        firebaseApp,
+        {
+          experimentalForceLongPolling: true,
+          experimentalLongPollingOptions: { timeoutSeconds: 15 },
+        },
+        firebaseConfig.firestoreDatabaseId,
+      );
+    }
+    return initializeFirestore(firebaseApp, {}, firebaseConfig.firestoreDatabaseId);
+  } catch {
+    return getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = initClubFirestore(app);
 export const firestore = db;
 
 let cachedClubStorage: FirebaseStorage | null = null;

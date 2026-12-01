@@ -198,13 +198,13 @@ Open the local URL printed in the terminal. Keep the terminal running while you 
 ### 5. Run validation checks
 
 ```bash
-bun run lint
+bun run typecheck
 bun run build
 ```
 
 Current script behaviour:
 
-- `bun run lint` runs the TypeScript compiler with `--noEmit`; it is a type-check, not a full ESLint analysis.
+- `bun run typecheck` runs the TypeScript compiler with `--noEmit`. It performs static type validation; it is not a full ESLint analysis.
 - `bun run build` creates the production frontend build.
 - Firebase Rules Unit Testing dependencies are present. Run rule tests only with the intended emulator/test configuration.
 

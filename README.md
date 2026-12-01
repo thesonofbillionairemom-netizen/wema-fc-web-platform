@@ -1,268 +1,282 @@
 <div align="center">
 
-<img src="public/wema-fc-crest-transparent.png" alt="WEMA FC crest" width="150" />
+<img src="public/wema-fc-crest-transparent.png" alt="WEMA FC official crest" width="144" />
 
-# WEMA FC — Official Club Portal
+# WEMA FC
+### Official Club Portal
 
-### HONOURING OUR PAST. CELEBRATING OUR PRESENT. BUILDING OUR FUTURE.
+**HONOURING OUR PAST. CELEBRATING OUR PRESENT. BUILDING OUR FUTURE.**
 
-**A LEGACY IN MOTION.**
+*A Legacy in Motion.*
 
 [![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
-[![Firebase](https://img.shields.io/badge/Firebase-Backend-FFCA28?logo=firebase&logoColor=111827)](https://firebase.google.com/)
-[![PWA](https://img.shields.io/badge/PWA-Enabled-5A0FC8)](https://web.dev/explore/progressive-web-apps)
+[![Firebase](https://img.shields.io/badge/Firebase-Platform-FFCA28?logo=firebase&logoColor=111827)](https://firebase.google.com/)
+[![PWA](https://img.shields.io/badge/Progressive_Web_App-Enabled-5A0FC8)](https://web.dev/explore/progressive-web-apps)
+[![License](https://img.shields.io/badge/License-Proprietary-lightgrey)](#project-status)
 
 **Established 2010 · Benane Town, Garissa County, Kenya**
 
-[Overview](#project-overview) · [Capabilities](#platform-capabilities) · [Technology](#technology-stack) · [Setup](#getting-started) · [Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md)
+[Project overview](#about-the-project) · [Features](#platform-capabilities) · [Technology](#technology-stack) · [Setup](#getting-started) · [Architecture](docs/ARCHITECTURE.md) · [Security](SECURITY.md)
 
 </div>
 
 ---
 
-## Project overview
+## About the project
 
-The **WEMA FC Official Club Portal** is the club's digital home: a public-facing football website, an institutional record of the club's history, and an administrative platform for maintaining club information.
+The **WEMA FC Official Club Portal** is the club's digital home and a structured record of its identity, people, competitions, achievements and history.
 
-The platform is being developed to bring club information and records into one managed digital environment. It is designed around three responsibilities:
+The platform brings together three connected responsibilities:
 
-- **Inform:** give supporters, players, partners and visitors a reliable place to find club information.
-- **Preserve:** organise historical milestones, honours, seasons and media as a long-term club archive.
-- **Manage:** provide authorised administrators with tools to maintain content and club records through controlled workflows.
+- **Represent the club** — provide supporters, players, partners and visitors with a clear, accessible source of club information.
+- **Preserve the record** — organise verified history, honours, seasons, photographs and milestones in a maintainable archive.
+- **Support club operations** — give authorised personnel controlled tools to manage content, media and institutional records.
 
-The club's identity and historical record take priority over decorative content. Unverified facts, results, honours, biographies and statistics must not be presented as confirmed information.
+This is an existing full-stack application being improved incrementally. The repository is the source of truth for application code and engineering documentation; Firebase and Google Cloud resources are separate operational systems.
+
+> **Content integrity comes first.** Unverified people, results, trophies, statistics, biographies, partnerships and historical claims must never be presented as established facts. Records awaiting confirmation should remain clearly labelled or unpublished.
 
 ## Platform capabilities
 
-The application currently includes public routes and administrative modules for the areas below. Availability of a page or module does not mean that every record has already been populated or that every workflow has been independently production-verified.
+The application contains public-facing routes and administrative modules for the following areas. A route or module being present in the codebase does not, by itself, prove that every workflow is complete, populated or production-verified.
 
 | Area | Purpose |
 | --- | --- |
 | Home | Club introduction, featured content and current information |
-| About | Club identity and institutional information |
-| History | Historical milestones and heritage |
-| Trophy cabinet | Club honours and trophy records |
-| Teams | Team and player information |
-| Fixtures | Match fixtures and results |
-| Seasons | Season-based records and archive |
-| Newsroom | Club news and announcements |
-| Media centre | Club photography and media |
+| About the club | Identity and institutional information |
+| History | Historical milestones and heritage records |
+| Trophy cabinet | Honours and trophy records |
+| Teams and players | Squad and player information |
+| Fixtures and results | Match schedules and recorded outcomes |
+| Seasons archive | Season-based club records |
+| Newsroom | News, announcements and editorial content |
+| Media centre | Club photography and media assets |
 | Hall of Fame | Recognition and legacy records |
-| Management | Club leadership and administration information |
+| Club management | Leadership and administration information |
 | Community | Supporter and community information |
-| Sponsors | Sponsor and partner information |
+| Sponsors and partners | Partnership information |
 | Contact | Visitor enquiries |
-| Administration | Protected content, media, governance, approvals, security and backup tools |
+| Administration | Protected content, media, approvals, governance, security and backup tools |
 
 ### Administration and governance
 
-The codebase includes administrative modules for content approvals, club settings, squad and line-up management, media management, governance, ownership and administrator management, and security/backups.
+The codebase includes administrative areas for media management, club settings, squad and line-up management, content approvals, governance, ownership and administrator management, and security and backups.
 
-Administrative access must be enforced by trusted authentication and backend security rules. Hiding a control in the interface is not an authorization boundary. Role assignment, ownership bootstrap, and privileged operations must remain restricted to trusted server-side or security-rule enforcement.
+Authorisation must be enforced by trusted server-side code and Firebase Security Rules. Hiding a button or route in the browser is not a security boundary. Privileged role assignment, ownership bootstrap, publishing and data access must not depend on client-supplied role claims.
 
 ### Mobile and installable experience
 
-The project includes Progressive Web App (PWA) configuration, install icons, an offline fallback page, and connectivity/install guidance. This supports an installable web experience on compatible devices; it does **not** by itself mean that a native Android or iOS application has been published to an app store.
+The project includes Progressive Web App (PWA) configuration, install icons, an offline fallback page and connectivity/install guidance. On supported browsers, a PWA can be installed from the website and launched in an app-like window.
+
+A PWA is **not** the same as a native Android or iOS application published through Google Play or the Apple App Store.
 
 ## Technology stack
 
 | Layer | Technologies |
 | --- | --- |
-| User interface | React 19, TypeScript, React Router |
-| Build tooling | Vite 8, TypeScript |
+| Frontend | React 19, TypeScript, React Router |
+| Build and development | Vite 8, TypeScript, Bun lockfile |
 | Styling | Tailwind CSS 4 |
 | Motion and icons | Motion, Lucide React |
-| Backend runtime | Node.js, Express, TypeScript (server.ts) |
-| Data and identity | Firebase Authentication, Cloud Firestore |
+| Application server | Node.js, Express, TypeScript via `server.ts` |
+| Authentication | Firebase Authentication |
+| Database | Cloud Firestore |
 | File storage | Firebase Cloud Storage |
-| AI integration | Google GenAI SDK (server-side key configuration) |
+| AI integration | Google GenAI SDK |
 | PWA | vite-plugin-pwa, Workbox |
-| Quality and tests | TypeScript checks, ESLint, Firebase Rules Unit Testing |
+| Testing and validation | TypeScript checks, Firebase Rules Unit Testing dependencies |
 
-Versions and scripts are defined in **package.json**. The lockfile is committed to support reproducible dependency installation.
+The authoritative dependency and script definitions are in [package.json](package.json); the committed lockfile is used for reproducible dependency installation.
 
-## Architecture at a glance
+## Repository structure
 
-The repository is organised by application responsibility:
+The main application is organised by responsibility:
 
-~~~text
+```text
 .
-├── public/                 # Static assets, club imagery, PWA icons, offline page
+├── public/                  # Static assets, crest, PWA icons and offline page
 ├── src/
 │   ├── components/
-│   │   ├── admin/          # Administrative panels and workflows
-│   │   ├── common/         # Shared interface components
-│   │   ├── football/       # Football-specific visual components
-│   │   ├── home/           # Homepage sections
-│   │   ├── layout/         # Public navigation and page layout
-│   │   └── pwa/            # Install and connectivity experience
-│   ├── config/             # Application configuration
-│   ├── contexts/           # Shared React contexts
-│   ├── lib/                # Shared libraries and integrations
-│   ├── pages/              # Route-level pages
-│   ├── services/           # Firebase, content, media, RBAC and backup services
-│   ├── types/              # Domain and permission types
-│   ├── utils/              # Shared utilities
-│   ├── App.tsx             # Route composition
-│   ├── main.tsx            # Application entry point
-│   └── index.css           # Global styles
-├── docs/                   # Engineering and operational documentation
-├── server.ts               # Express server and server-side endpoints
-├── firestore.rules         # Firestore authorization rules
-├── storage.rules           # Cloud Storage authorization rules
-├── firebase.json           # Firebase rules deployment configuration
-├── firebase-blueprint.json # Firebase data/configuration blueprint
-├── security_spec.md        # Security invariants and adversarial test cases
+│   │   ├── admin/           # Administrative panels and workflows
+│   │   ├── common/           # Shared interface components
+│   │   ├── football/         # Football-specific components
+│   │   ├── home/             # Homepage sections
+│   │   ├── layout/           # Public navigation and page layout
+│   │   └── pwa/              # Install and connectivity experience
+│   ├── config/               # Application configuration
+│   ├── contexts/             # Shared React contexts
+│   ├── lib/                  # Shared libraries and integrations
+│   ├── pages/                # Route-level pages
+│   ├── services/             # Firebase, content, media, RBAC and backup services
+│   ├── types/                # Domain and permission types
+│   ├── utils/                # Shared utilities
+│   ├── App.tsx               # Route composition
+│   ├── main.tsx              # Frontend entry point
+│   └── index.css             # Global styles
+├── docs/                     # Architecture and contributor documentation
+├── server.ts                 # Express application server
+├── firestore.rules           # Firestore access-control rules
+├── storage.rules             # Cloud Storage access-control rules
+├── firebase.json             # Firebase CLI configuration
+├── firebase-blueprint.json   # Firebase data/configuration blueprint
+├── security_spec.md          # Security invariants and test scenarios
 ├── package.json
 └── vite.config.ts
-~~~
+```
 
-For the detailed request flow, data boundaries, and deployment considerations, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+For application boundaries, data flow and deployment considerations, read the [Architecture Guide](docs/ARCHITECTURE.md).
 
 ## Getting started
 
 ### Prerequisites
 
 - Git
-- Node.js compatible with the installed Vite toolchain (use a current supported Node.js LTS release)
-- Bun, because this repository includes bun.lock
-- Access to the required Firebase project for features that use live Firebase services
-- A configured Gemini API key if you are working on server-side Gemini functionality
+- A supported Node.js LTS release compatible with the installed Vite toolchain
+- Bun (the repository includes `bun.lock`)
+- Firebase project access for features that connect to live Firebase services
+- A Gemini API key only if you are developing or running server-side Gemini functionality
 
-Check your installed versions:
+Check your local versions:
 
-~~~bash
+```bash
 node --version
 bun --version
 git --version
-~~~
+```
 
 ### 1. Clone the repository
 
-~~~bash
+```bash
 git clone https://github.com/thesonofbillionairemom-netizen/wema-fc-web-platform.git
 cd wema-fc-web-platform
-~~~
+```
 
 ### 2. Install dependencies
 
-~~~bash
+```bash
 bun install --frozen-lockfile
-~~~
+```
 
-If the frozen install reports that the lockfile and manifest are out of sync, stop and resolve that mismatch deliberately. Do not delete the lockfile as a shortcut.
+If the frozen install reports that the lockfile and package manifest are out of sync, resolve that mismatch deliberately. Do not delete the lockfile as a shortcut.
 
 ### 3. Configure environment variables
 
 Create a local environment file from the example:
 
-**PowerShell**
-~~~powershell
+**Windows PowerShell**
+
+```powershell
 Copy-Item .env.example .env
-~~~
+```
 
 **macOS / Linux**
-~~~bash
+
+```bash
 cp .env.example .env
-~~~
+```
 
-Review every variable and replace placeholders only with values from the authorised project configuration.
+Review the example file and configure only the values required for your environment. Never commit real credentials.
 
-| Variable | Purpose | Handling |
+| Variable | Purpose | Security handling |
 | --- | --- | --- |
-| GEMINI_API_KEY | Server-side Gemini API access | Secret; never commit a real value |
-| APP_URL | Canonical application URL used by server functionality | Set to the correct environment URL |
-| OWNER_SETUP_CODE | Optional initial ownership bootstrap protection | Treat as a private secret; never share in chat or commit |
+| `GEMINI_API_KEY` | Server-side Gemini API access | Secret; keep out of source control and browser bundles |
+| `APP_URL` | Canonical application URL used by server functionality | Set separately for local and deployed environments |
+| `OWNER_SETUP_CODE` | Initial ownership bootstrap protection, where enabled | High-sensitivity secret; never publish or share |
 
-The example file contains placeholders, not working credentials. Firebase client configuration is maintained separately in the project's Firebase configuration files. Do not paste service-account private keys, API secrets, setup codes, or access tokens into source control.
+The example environment file contains placeholders, not working credentials. Firebase client configuration is maintained separately. Never commit service-account private keys, access tokens, API secrets or owner setup codes.
 
-### 4. Start the development server
+### 4. Run the development server
 
-~~~bash
+```bash
 bun run dev
-~~~
+```
 
-Open the local address printed by the development server. Keep the terminal running while using the application.
+Open the local URL printed in the terminal. Keep the terminal running while you use the application.
 
-### 5. Run project checks
+### 5. Run validation checks
 
-~~~bash
+```bash
 bun run lint
 bun run build
-~~~
+```
 
-- **lint** currently runs the TypeScript compiler in no-emit mode.
-- **build** creates the production frontend build.
-- Firebase Storage rules tests are present in **storage.rules.test.ts**; run them only after checking the project's configured test environment and dependencies.
+Current script behaviour:
 
-A successful local build does not prove that Firebase rules are deployed, that production secrets are configured, or that the Cloud Run service is healthy.
+- `bun run lint` runs the TypeScript compiler with `--noEmit`; it is a type-check, not a full ESLint analysis.
+- `bun run build` creates the production frontend build.
+- Firebase Rules Unit Testing dependencies are present. Run rule tests only with the intended emulator/test configuration.
+
+A successful local build does not prove that production Firebase rules are deployed, that secrets are configured correctly, or that the Cloud Run service is healthy.
 
 ## Firebase and deployment
 
-Firebase configuration is split across:
+Firebase and Google Cloud resources are provisioned and operated separately from this Git repository. The key configuration files are:
 
-- **firebase.json** — points Firebase CLI to the Firestore and Storage rules files.
-- **firestore.rules** — Firestore read/write authorization.
-- **storage.rules** — Cloud Storage object authorization.
-- **firebase-blueprint.json** and application configuration — project data/configuration references.
+| File | Responsibility |
+| --- | --- |
+| `firebase.json` | Firebase CLI configuration and rules file references |
+| `firestore.rules` | Firestore document access control |
+| `storage.rules` | Cloud Storage object access control |
+| `firebase-blueprint.json` | Project data/configuration blueprint |
 
-Before deploying rules or application code:
+Before changing production rules or deploying application code:
 
-1. Confirm the intended Google Cloud/Firebase project and the active account.
-2. Review the exact rules diff and verify the expected administrator permissions.
-3. Confirm that the deployed database and Storage bucket match the application configuration.
-4. Run the relevant rules tests where the environment supports them.
-5. Deploy to the intended environment only after review.
-6. Verify the resulting deployment and test both permitted and denied access paths.
+1. Confirm the intended Google account and Google Cloud/Firebase project.
+2. Verify the configured Firestore database and Storage bucket.
+3. Review the exact code and rules changes.
+4. Run relevant type, build and rules tests.
+5. Confirm the deployment target and rollback approach.
+6. Deploy only the intended resources.
+7. Verify both allowed and denied access paths after deployment.
 
-**Important:** Firestore Rules and Storage Rules protect different services. A successful deployment of one does not prove that the other has been deployed. Do not run a broad production deployment from an unfamiliar account or project.
+**Firestore Rules and Storage Rules protect different services.** Deploying one does not deploy or validate the other. Avoid broad production deployments from an unfamiliar account or project.
 
-Deployment configuration and service health can change independently of this repository. No production URL or deployment status is asserted by this README.
+Production status is intentionally not asserted here. A deployment URL, successful local build or repository commit is not proof that the current production revision is healthy.
 
 ## Security and privacy
 
-Security is a core requirement because the portal may handle administrator identities, player information, private media, and club records.
+The portal may handle administrator identities, player information, private media, unpublished records and club governance data. Security must be designed into every layer.
 
-- Keep secrets in approved secret-management facilities or local ignored environment files.
-- Never commit .env files containing real credentials, service-account keys, setup codes, or tokens.
-- Enforce permissions in Firebase Security Rules and trusted server-side code, not only in React components.
-- Keep administrator records, audit logs, private submissions and unpublished content inaccessible to public users.
-- Apply appropriate consent and privacy safeguards before publishing identifiable images or information about minors.
-- Treat backup exports as sensitive data and store them in access-controlled locations.
-- Review [security_spec.md](security_spec.md) before changing authentication, roles, ownership bootstrap, or data access rules.
+- Keep credentials in approved secret-management facilities or ignored local environment files.
+- Never commit real `.env` files, service-account keys, setup codes or access tokens.
+- Enforce authorisation in trusted server-side code and Firebase Security Rules, not only in React components.
+- Keep private submissions, administrator records, audit logs and unpublished content inaccessible to public users.
+- Apply consent and privacy safeguards before publishing identifiable images or personal information about minors.
+- Treat backup exports as sensitive records and store them in access-controlled locations.
+- Review the [Security Specification](security_spec.md) before modifying authentication, roles, ownership bootstrap or data access rules.
 
-For a suspected vulnerability, do not publish exploit details or sensitive records in a public issue. Follow the private reporting guidance in [SECURITY.md](SECURITY.md).
+For suspected vulnerabilities, do not publish exploit details, credentials or private records in a public issue. Follow the private reporting instructions in [SECURITY.md](SECURITY.md).
 
-## Content integrity
+## Club history and content standards
 
-This portal is intended to preserve the club's real history. Contributors must not invent or infer:
+The portal exists to preserve WEMA FC's real story. Contributors must not invent or infer:
 
 - Founders, officials, coaches, players or biographies
-- Match results, fixtures, statistics or season records
+- Fixtures, match results, statistics or season records
 - Trophies, awards or achievements
-- Sponsors, partnerships, contact details or social accounts
+- Sponsors, partnerships, contact details or social media accounts
 
-When a record has not been confirmed by an authorised club source, label it as awaiting confirmation or leave it unpublished. Use genuine club-approved photographs and respect consent requirements.
+Use club-approved photographs and source material. If a record has not been confirmed by an authorised club source, mark it as awaiting confirmation or keep it unpublished. Respect image ownership, consent and privacy requirements.
 
-## Project documentation
+## Documentation
 
-| Document | Description |
+| Document | What it covers |
 | --- | --- |
-| [Architecture](docs/ARCHITECTURE.md) | Application structure, service boundaries and deployment model |
-| [Contributing](CONTRIBUTING.md) | Branching, change and review expectations |
-| [Security policy](SECURITY.md) | Responsible vulnerability reporting |
-| [Security specification](security_spec.md) | Security invariants and adversarial cases |
+| [Architecture Guide](docs/ARCHITECTURE.md) | Application structure, service boundaries and deployment model |
+| [Contributing Guide](CONTRIBUTING.md) | Branching, engineering standards and pull request workflow |
+| [Security Policy](SECURITY.md) | Responsible vulnerability reporting |
+| [Security Specification](security_spec.md) | Security invariants and adversarial test scenarios |
 
-## Development principles
+## Engineering principles
 
-1. **Protect the existing platform.** Prefer incremental, reviewable changes over rewrites.
-2. **Preserve club identity.** Use approved club assets and verified information.
-3. **Secure by default.** Deny privileged access unless explicitly authorised.
-4. **Make changes traceable.** Use clear commits, reviewable pull requests and audit records for privileged workflows.
-5. **Test before claiming.** Report exactly which checks were run and which remain outstanding.
-6. **Document operational truth.** Distinguish implemented functionality from planned work and production-verified behaviour.
+1. **Protect the existing platform.** Prefer incremental, reviewable improvements over unnecessary rewrites.
+2. **Preserve club identity.** Use the official crest, approved assets and verified information.
+3. **Secure by default.** Deny privileged access unless it is explicitly authorised.
+4. **Keep changes traceable.** Use focused commits, reviewable pull requests and audit records for privileged workflows.
+5. **Test before claiming.** State exactly which checks passed and which remain outstanding.
+6. **Document operational truth.** Separate implemented code from planned work and production-verified behaviour.
 
 ## Project identity
 
@@ -272,10 +286,8 @@ Established 2010
 
 **HONOURING OUR PAST. CELEBRATING OUR PRESENT. BUILDING OUR FUTURE.**
 
----
-
 <div align="center">
 
-*Built to preserve the club's story, serve its community, and support its future.*
+*Built to preserve the club's story, serve its community and support its future.*
 
 </div>

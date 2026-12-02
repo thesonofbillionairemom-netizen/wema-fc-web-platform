@@ -13,6 +13,7 @@ interface ManagedImageProps {
   fallbackTitle?: string;
   fallbackSubtitle?: string;
   priority?: boolean;
+  objectFit?: 'cover' | 'contain';
   caption?: string;
   photoDate?: string;
   onExpand?: () => void;
@@ -41,6 +42,7 @@ export function ManagedImage({
   fallbackTitle = 'Replaceable Official Media Slot',
   fallbackSubtitle = 'Upload authentic WEMA FC photography in the Admin Media Manager',
   priority = false,
+  objectFit = 'cover',
   caption,
   photoDate,
   onExpand,
@@ -92,7 +94,7 @@ export function ManagedImage({
           referrerPolicy="no-referrer"
           onError={() => setHasError(true)}
           style={{ objectPosition: `${focalX}% ${focalY}%` }}
-          className="h-full w-full object-cover transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.02]"
+          className={`h-full w-full ${objectFit === 'contain' ? 'object-contain' : 'object-cover'} transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.02]`}
         />
         {onExpand && (
           <button

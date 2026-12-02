@@ -3,10 +3,12 @@ import {
   collection,
   deleteField,
   doc,
+  getDoc,
   getDocs,
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
 } from 'firebase/firestore';
@@ -27,10 +29,12 @@ import {
   FixtureRecord,
   HallOfFameEntry,
   HistoryMilestoneRecord,
+  INITIAL_2026_TROPHIES,
   MediaAsset,
   MediaCategory,
   MediaVersionRecord,
   NewsArticleRecord,
+  OFFICIAL_SECOND_TROPHY_MEDIA,
   PlayerRecord,
   PublicationStatus,
   SeasonArchiveRecord,
@@ -880,6 +884,113 @@ export async function ensureOfficialHeroRegistered(
   if (heroId && !settings.heroMediaId && canManageBranding) {
     await assignMediaToClubSlot(actorUid, actorEmail, 'hero', heroId);
     mutated = true;
+  }
+
+  return mutated;
+}
+
+/**
+ * Ensures the November 2026 gold trophy photograph is registered in the central Firestore
+ * Media Library and attached to the second 2026 Trophy Cabinet record (trophy-2026-02)
+ * unless an administrator has already assigned a custom photograph.
+ */
+export async function ensureOfficialSecondTrophyRegistered(
+  actorUid: string,
+  actorEmail: string,
+  existingMedia: MediaAsset[],
+  canPublish: boolean,
+): Promise<boolean> {
+  if (!canPublish) return false;
+
+  const existingPhoto = existingMedia.find(
+    (m) =>
+      m.url === CLUB_IDENTITY.officialSecondTrophyUrl ||
+      m.assignedSection === OFFICIAL_SECOND_TROPHY_MEDIA.assignedSection,
+  );
+
+  let trophyMediaId = existingPhoto?.id;
+  let mutated = false;
+
+  if (!trophyMediaId) {
+    trophyMediaId = await createMediaAsset(actorUid, actorEmail, true, {
+      title: OFFICIAL_SECOND_TROPHY_MEDIA.title,
+      description: OFFICIAL_SECOND_TROPHY_MEDIA.description,
+      category: 'Trophy cabinet',
+      url: CLUB_IDENTITY.officialSecondTrophyUrl,
+      altText: OFFICIAL_SECOND_TROPHY_MEDIA.altText,
+      caption: OFFICIAL_SECOND_TROPHY_MEDIA.caption,
+      photoDate: 'November 2026',
+      seasonYear: '2026',
+      mediaKind: 'photo',
+      assignedSection: OFFICIAL_SECOND_TROPHY_MEDIA.assignedSection,
+      focalX: 50,
+      focalY: 45,
+      cropAspect: '3:4',
+      consentVerified: true,
+      minorConsentConfirmed: false,
+      status: 'published',
+      displayOrder: 3,
+    });
+    mutated = true;
+  }
+
+  const defaultSecondTrophy = INITIAL_2026_TROPHIES.find((t) => t.id === 'trophy-2026-02');
+  if (trophyMediaId && defaultSecondTrophy) {
+    const trophyRef = doc(db, 'trophies', 'trophy-2026-02');
+    const trophySnap = await getDoc(trophyRef);
+    if (!trophySnap.exists()) {
+      await setDoc(trophyRef, {
+        title: defaultSecondTrophy.title,
+        competitionName: defaultSecondTrophy.competitionName,
+        seasonYear: defaultSecondTrophy.seasonYear,
+        achievement: defaultSecondTrophy.achievement,
+        description: defaultSecondTrophy.description,
+        historicalContext: defaultSecondTrophy.historicalContext,
+        confirmationStatus: defaultSecondTrophy.confirmationStatus,
+        status: defaultSecondTrophy.status,
+        mediaId: trophyMediaId,
+        authorId: actorUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await logAdminAction({
+        actorUid,
+        actorEmail,
+        action: 'create',
+        collectionName: 'trophies',
+        recordId: 'trophy-2026-02',
+        summary: 'Initialized November 2026 trophy record (trophy-2026-02) with official photograph.',
+      });
+      mutated = true;
+    } else {
+      const existingData = trophySnap.data();
+      if (!existingData.mediaId) {
+        const isGenericPlaceholder =
+          existingData.title === '2026 Club Honour — Record 2' &&
+          existingData.competitionName === 'Official Competition Name Awaiting Confirmation';
+        const patch: Record<string, unknown> = {
+          mediaId: trophyMediaId,
+          updatedAt: serverTimestamp(),
+        };
+        if (isGenericPlaceholder) {
+          patch.title = defaultSecondTrophy.title;
+          patch.competitionName = defaultSecondTrophy.competitionName;
+          patch.achievement = defaultSecondTrophy.achievement;
+          patch.description = defaultSecondTrophy.description;
+          patch.historicalContext = defaultSecondTrophy.historicalContext;
+        }
+        await updateDoc(trophyRef, patch);
+        await logAdminAction({
+          actorUid,
+          actorEmail,
+          action: 'update',
+          collectionName: 'trophies',
+          recordId: 'trophy-2026-02',
+          summary: 'Attached November 2026 trophy photograph to trophy-2026-02.',
+        });
+        mutated = true;
+      }
+    }
   }
 
   return mutated;

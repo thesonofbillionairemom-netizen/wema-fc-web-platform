@@ -19,6 +19,7 @@ export const CLUB_IDENTITY = {
   officialHeroUrl: '/wema-fc-hero-1920.webp',
   officialHeroFallbackUrl: '/wema-fc-hero-1920.jpg',
   officialHeroOriginalUrl: '/assets/aistudio/WhatsApp_Image_2026-11-28_at_12.50.56_ff333d8e.jpeg',
+  officialSecondTrophyUrl: '/assets/aistudio/WhatsApp_Image_2026-11-24_at_19.46.44_571de0c5.jpeg',
 } as const;
 
 export type PublicationStatus =
@@ -495,6 +496,33 @@ export const FORMATIONS: Record<FormationCode, FormationTemplateSlot[]> = {
   ],
 };
 
+export const OFFICIAL_SECOND_TROPHY_MEDIA: MediaAsset = {
+  id: 'official-trophy-2026-november',
+  title: 'November 2026 WEMA FC Trophy Photograph',
+  description:
+    'Gold trophy from November 2026 inscribed "Sponsored by Ward administrator Benane · Shukri Ibrahim Abdi · 2025/2026".',
+  category: 'Trophy cabinet',
+  url: CLUB_IDENTITY.officialSecondTrophyUrl,
+  altText:
+    'WEMA FC November 2026 gold trophy sponsored by Ward Administrator Benane Shukri Ibrahim Abdi (2025/2026)',
+  caption:
+    'November 2026 Trophy · Sponsored by Ward Administrator Benane (Shukri Ibrahim Abdi · 2025/2026)',
+  photoDate: 'November 2026',
+  seasonYear: '2026',
+  mediaKind: 'photo',
+  assignedSection: 'Trophy Cabinet — Second 2026 Placeholder (trophy-2026-02)',
+  focalX: 50,
+  focalY: 45,
+  cropAspect: '3:4',
+  consentVerified: true,
+  minorConsentConfirmed: false,
+  status: 'published',
+  uploadedBy: 'club-archive',
+  displayOrder: 3,
+  createdAt: '2026-11-24T19:46:44.000Z',
+  updatedAt: '2026-12-02T00:00:00.000Z',
+};
+
 export const INITIAL_2026_TROPHIES: TrophyRecord[] = [
   {
     id: 'trophy-2026-01',
@@ -511,14 +539,14 @@ export const INITIAL_2026_TROPHIES: TrophyRecord[] = [
   },
   {
     id: 'trophy-2026-02',
-    title: '2026 Club Honour — Record 2',
-    competitionName: 'Official Competition Name Awaiting Confirmation',
+    title: 'November 2026 Trophy Honour — Record 2',
+    competitionName: 'Sponsored by Ward Administrator Benane (Shukri Ibrahim Abdi) · 2025/2026',
     seasonYear: '2026',
-    achievement: '2026 Trophy Achievement (Details Pending Verification)',
+    achievement: 'November 2026 Trophy Honour (Details Awaiting Confirmation)',
     description:
-      'Verified 2026 WEMA FC trophy record. Official competition name, match details, and presentation notes can be updated by club administrators.',
+      'November 2026 WEMA FC trophy record featuring the official gold trophy inscribed "Sponsored by Ward administrator Benane · Shukri Ibrahim Abdi · 2025/2026". Match details and official competition notes can be updated by club administrators.',
     historicalContext:
-      'Part of WEMA FC’s 2026 honours archive. Preserved as an editable record until official documentation is confirmed.',
+      'Part of WEMA FC’s 2026 honours archive (November 2026). Preserved with its presentation photograph until full tournament documentation is confirmed.',
     confirmationStatus: 'awaiting_confirmation',
     status: 'published',
   },

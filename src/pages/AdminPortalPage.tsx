@@ -64,6 +64,7 @@ import { DEFAULT_CLUB_SETTINGS, fetchClubSettings } from '@/src/services/clubSet
 import {
   ensureOfficialHeroRegistered,
   ensureOfficialLogoRegistered,
+  ensureOfficialSecondTrophyRegistered,
   fetchAllMediaAdmin,
 } from '@/src/services/mediaService';
 import {
@@ -315,46 +316,65 @@ export default function AdminPortalPage() {
       let finalMainSettings = loadedMainSettings;
       let finalDraftSettings = loadedDraftSettings;
       let finalMedia = loadedMedia;
+      let finalTrophies = loadedTrophies;
 
       const allowLogoRegistration =
         canApprove || hasPermission('manageBranding');
-      if (allowLogoRegistration) {
+      const canManageTrophySync = canApprove || hasPermission('manageTrophies');
+      if (allowLogoRegistration || canManageTrophySync) {
         const canManageBrandSlots = isSuperAdmin || hasPermission('manageBranding') || canApprove;
-        const [logoRegistered, heroRegistered] = await Promise.all([
-          ensureOfficialLogoRegistered(
-            uid,
-            adminProfile.email,
-            loadedMedia,
-            loadedMainSettings,
-            canApprove,
-            canManageBrandSlots,
-          ).catch(() => false),
-          ensureOfficialHeroRegistered(
-            uid,
-            adminProfile.email,
-            loadedMedia,
-            loadedMainSettings,
-            canApprove,
-            canManageBrandSlots,
-          ).catch(() => false),
+        const [logoRegistered, heroRegistered, trophyRegistered] = await Promise.all([
+          allowLogoRegistration
+            ? ensureOfficialLogoRegistered(
+                uid,
+                adminProfile.email,
+                loadedMedia,
+                loadedMainSettings,
+                canApprove,
+                canManageBrandSlots,
+              ).catch(() => false)
+            : Promise.resolve(false),
+          allowLogoRegistration
+            ? ensureOfficialHeroRegistered(
+                uid,
+                adminProfile.email,
+                loadedMedia,
+                loadedMainSettings,
+                canApprove,
+                canManageBrandSlots,
+              ).catch(() => false)
+            : Promise.resolve(false),
+          canManageTrophySync
+            ? ensureOfficialSecondTrophyRegistered(
+                uid,
+                adminProfile.email,
+                loadedMedia,
+                canApprove,
+              ).catch(() => false)
+            : Promise.resolve(false),
         ]);
 
-        if (logoRegistered || heroRegistered) {
-          const [refreshedMain, refreshedDraft, refreshedMedia] = await Promise.all([
-            fetchClubSettings('main'),
-            fetchClubSettings('draft'),
-            fetchAllMediaAdmin(uid, canApprove || hasPermission('manageMedia') || canRestore),
-          ]);
+        if (logoRegistered || heroRegistered || trophyRegistered) {
+          const [refreshedMain, refreshedDraft, refreshedMedia, refreshedTrophies] =
+            await Promise.all([
+              fetchClubSettings('main'),
+              fetchClubSettings('draft'),
+              fetchAllMediaAdmin(uid, canApprove || hasPermission('manageMedia') || canRestore),
+              trophyRegistered
+                ? fetchAdminTrophies(uid, canApprove || hasPermission('manageTrophies') || canRestore)
+                : Promise.resolve(loadedTrophies),
+            ]);
           finalMainSettings = refreshedMain;
           finalDraftSettings = refreshedDraft;
           finalMedia = refreshedMedia;
+          finalTrophies = refreshedTrophies;
         }
       }
 
       setSettings(finalMainSettings);
       setDraftSettings(finalDraftSettings);
       setMediaList(finalMedia);
-      setTrophies(loadedTrophies);
+      setTrophies(finalTrophies);
       setPlayers(loadedPlayers);
       setCoaches(loadedCoaches);
       setLineups(loadedLineups);

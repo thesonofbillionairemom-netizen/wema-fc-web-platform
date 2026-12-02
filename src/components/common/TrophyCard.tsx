@@ -1,5 +1,5 @@
 import { Award, ShieldAlert } from 'lucide-react';
-import { MediaAsset, TrophyRecord } from '@/src/types/club';
+import { MediaAsset, OFFICIAL_SECOND_TROPHY_MEDIA, TrophyRecord } from '@/src/types/club';
 import { ClubCrest } from '@/src/components/common/ClubCrest';
 import { ManagedImage } from '@/src/components/common/ManagedImage';
 
@@ -11,18 +11,21 @@ interface TrophyCardProps {
 
 export function TrophyCard({ trophy, media, onSelect }: TrophyCardProps) {
   const isAwaiting = trophy.confirmationStatus === 'awaiting_confirmation';
+  const resolvedMedia =
+    media ?? (trophy.id === 'trophy-2026-02' && !trophy.mediaId ? OFFICIAL_SECOND_TROPHY_MEDIA : null);
 
   return (
     <article className="flex flex-col justify-between overflow-hidden rounded-xl border border-slate-200 bg-white transition-[border-color,transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:border-[#C89B3C]/70 hover:shadow-md">
-      {media?.url && (
+      {resolvedMedia?.url && (
         <ManagedImage
-          src={media.url}
-          alt={media.altText || trophy.title}
-          focalX={media.focalX}
-          focalY={media.focalY}
-          aspectClassName="aspect-[16/10]"
-          caption={media.caption}
-          photoDate={media.photoDate}
+          src={resolvedMedia.url}
+          alt={resolvedMedia.altText || trophy.title}
+          focalX={resolvedMedia.focalX}
+          focalY={resolvedMedia.focalY}
+          aspectClassName={resolvedMedia.cropAspect === '3:4' ? 'aspect-[4/3]' : 'aspect-[16/10]'}
+          objectFit={resolvedMedia.cropAspect === '3:4' ? 'contain' : 'cover'}
+          caption={resolvedMedia.caption}
+          photoDate={resolvedMedia.photoDate}
         />
       )}
 

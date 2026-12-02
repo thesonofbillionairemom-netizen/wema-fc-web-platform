@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useClubBranding } from '@/src/contexts/ClubBrandingContext';
-import { INITIAL_2026_TROPHIES, MediaAsset, TrophyRecord } from '@/src/types/club';
+import {
+  CLUB_IDENTITY,
+  INITIAL_2026_TROPHIES,
+  MediaAsset,
+  OFFICIAL_SECOND_TROPHY_MEDIA,
+  TrophyRecord,
+} from '@/src/types/club';
 import { fetchPublishedTrophies } from '@/src/services/contentService';
 import { LightboxModal } from '@/src/components/common/LightboxModal';
 import { ManagedImage } from '@/src/components/common/ManagedImage';
@@ -28,9 +34,15 @@ export default function TrophiesPage() {
     };
   }, []);
 
-  const trophyGallery: MediaAsset[] = publishedMedia.filter(
+  const firestoreTrophyGallery: MediaAsset[] = publishedMedia.filter(
     (m) => m.category === 'Trophy cabinet',
   );
+  const hasNovemberTrophyPhoto = firestoreTrophyGallery.some(
+    (m) => m.url === CLUB_IDENTITY.officialSecondTrophyUrl,
+  );
+  const trophyGallery: MediaAsset[] = hasNovemberTrophyPhoto
+    ? firestoreTrophyGallery
+    : [...firestoreTrophyGallery, OFFICIAL_SECOND_TROPHY_MEDIA];
 
   return (
     <>
@@ -87,6 +99,7 @@ export default function TrophiesPage() {
                     focalX={photo.focalX}
                     focalY={photo.focalY}
                     cropAspect={photo.cropAspect}
+                    objectFit={photo.cropAspect === '3:4' ? 'contain' : 'cover'}
                     caption={photo.caption || photo.title}
                     photoDate={photo.photoDate}
                     onExpand={() => setLightboxIdx(index)}

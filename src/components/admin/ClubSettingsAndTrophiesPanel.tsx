@@ -17,6 +17,7 @@ import {
   INITIAL_2026_TROPHIES,
   MediaAsset,
   MediaVersionRecord,
+  OFFICIAL_SECOND_TROPHY_MEDIA,
   PublicationStatus,
   TrophyRecord,
 } from '@/src/types/club';
@@ -25,6 +26,7 @@ import { saveTrophyRecord, seedInitial2026Trophies } from '@/src/services/conten
 import {
   authorizeStorageAction,
   ensureOfficialLogoRegistered,
+  ensureOfficialSecondTrophyRegistered,
   fetchMediaVersions,
   isValidMediaUrl,
   replaceMediaAssetImage,
@@ -845,6 +847,12 @@ export function ClubSettingsAndTrophiesPanel({
               onClick={async () => {
                 setSaving(true);
                 await seedInitial2026Trophies(actorUid, actorEmail);
+                await ensureOfficialSecondTrophyRegistered(
+                  actorUid,
+                  actorEmail,
+                  mediaList,
+                  canPublishTrophies,
+                ).catch(() => false);
                 setMessage('Initialized trophy-2026-01 and trophy-2026-02 in Firestore.');
                 await onRefresh();
                 setSaving(false);
@@ -860,7 +868,9 @@ export function ClubSettingsAndTrophiesPanel({
         {/* Trophy List */}
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           {displayedTrophies.map((t) => {
-            const linkedMedia = mediaList.find((m) => m.id === t.mediaId);
+            const linkedMedia =
+              mediaList.find((m) => m.id === t.mediaId) ||
+              (t.id === 'trophy-2026-02' && !t.mediaId ? OFFICIAL_SECOND_TROPHY_MEDIA : undefined);
             return (
               <div
                 key={t.id}
@@ -872,7 +882,7 @@ export function ClubSettingsAndTrophiesPanel({
                       src={linkedMedia.url}
                       alt={linkedMedia.altText}
                       referrerPolicy="no-referrer"
-                      className="h-16 w-20 shrink-0 rounded-lg object-cover"
+                      className="h-16 w-20 shrink-0 rounded-lg bg-[#0B162C] object-contain"
                     />
                   )}
                   <div className="min-w-0">

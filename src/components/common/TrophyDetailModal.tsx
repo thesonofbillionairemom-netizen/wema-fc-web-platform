@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ShieldAlert, ShieldCheck, X } from 'lucide-react';
-import { MediaAsset, TrophyRecord } from '@/src/types/club';
+import { MediaAsset, OFFICIAL_SECOND_TROPHY_MEDIA, TrophyRecord } from '@/src/types/club';
 import { ClubCrest } from '@/src/components/common/ClubCrest';
 import { ManagedImage } from '@/src/components/common/ManagedImage';
 
@@ -35,6 +35,8 @@ export function TrophyDetailModal({
   if (!trophy) return null;
 
   const isAwaiting = trophy.confirmationStatus === 'awaiting_confirmation';
+  const resolvedMedia =
+    media ?? (trophy.id === 'trophy-2026-02' && !trophy.mediaId ? OFFICIAL_SECOND_TROPHY_MEDIA : null);
 
   return (
     <div
@@ -48,15 +50,16 @@ export function TrophyDetailModal({
         className="animate-modal-enter pb-safe max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-xl sm:rounded-xl"
         onClick={(event) => event.stopPropagation()}
       >
-        {media?.url && (
+        {resolvedMedia?.url && (
           <ManagedImage
-            src={media.url}
-            alt={media.altText || trophy.title}
-            focalX={media.focalX}
-            focalY={media.focalY}
-            aspectClassName="aspect-[16/9]"
-            caption={media.caption}
-            photoDate={media.photoDate}
+            src={resolvedMedia.url}
+            alt={resolvedMedia.altText || trophy.title}
+            focalX={resolvedMedia.focalX}
+            focalY={resolvedMedia.focalY}
+            aspectClassName={resolvedMedia.cropAspect === '3:4' ? 'aspect-[4/3]' : 'aspect-[16/9]'}
+            objectFit={resolvedMedia.cropAspect === '3:4' ? 'contain' : 'cover'}
+            caption={resolvedMedia.caption}
+            photoDate={resolvedMedia.photoDate}
           />
         )}
 

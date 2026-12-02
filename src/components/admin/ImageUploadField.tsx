@@ -682,6 +682,7 @@ export function MultiImageUploadGalleryField({
 
     const nextIds = [...values];
     let uploadedCount = 0;
+    const failedFiles: File[] = [];
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
@@ -713,6 +714,7 @@ export function MultiImageUploadGalleryField({
           prev.map((item) => (item.key === itemKey ? { ...item, percent: 100 } : item)),
         );
       } catch (err) {
+        failedFiles.push(file);
         const msg = err instanceof Error ? err.message : 'Upload failed.';
         setBatchItems((prev) =>
           prev.map((item) => (item.key === itemKey ? { ...item, error: msg } : item)),
@@ -724,8 +726,8 @@ export function MultiImageUploadGalleryField({
     queue.forEach((q) => URL.revokeObjectURL(q.previewUrl));
     setBatchItems([]);
 
+    setPendingGalleryFiles(failedFiles);
     if (uploadedCount > 0) {
-      setPendingGalleryFiles((current) => current.slice(uploadedCount));
       onChange(nextIds);
       await onMediaLibraryUpdated();
       setStatusMsg(

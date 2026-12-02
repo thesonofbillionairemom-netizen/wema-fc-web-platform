@@ -133,6 +133,8 @@ export function MediaManagerPanel({
   const [consentNotes, setConsentNotes] = useState('');
 
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [pendingPhoto, setPendingPhoto] = useState<File | null>(null);
+  const [pendingReplacementPhoto, setPendingReplacementPhoto] = useState<File | null>(null);
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [draggingSingle, setDraggingSingle] = useState(false);
   const [draggingBatch, setDraggingBatch] = useState(false);
@@ -178,16 +180,20 @@ export function MediaManagerPanel({
     setMinorConsentConfirmed(false);
     setConsentNotes('');
     setLocalPreviewUrl(null);
+    setPendingPhoto(null);
+    setPendingReplacementPhoto(null);
     setUploadProgress(null);
   };
 
-  const handleFileChange = async (file: File | undefined, isReplacement = false) => {
+  const selectPhotoFile = (file: File | undefined, isReplacement = false) => {
     if (!file) return;
     setFeedback(null);
     const preview = URL.createObjectURL(file);
     if (isReplacement) {
+      setPendingReplacementPhoto(file);
       setReplacementLocalPreview(preview);
     } else {
+      setPendingPhoto(file);
       setLocalPreviewUrl(preview);
       if (!title.trim()) {
         setTitle(file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '));
@@ -196,7 +202,11 @@ export function MediaManagerPanel({
         setAltText(`WEMA FC official photograph: ${file.name.replace(/\.[^.]+$/, '')}`);
       }
     }
+  };
 
+  const handleFileChange = async (file: File | undefined, isReplacement = false) => {
+    if (!file) return;
+    setFeedback(null);
     const targetCategory = isReplacement && replacingMedia ? replacingMedia.category : category;
     const targetFolder = resolveMediaStorageFolder(targetCategory);
 
@@ -640,7 +650,7 @@ export function MediaManagerPanel({
                 onDrop={(e) => {
                   e.preventDefault();
                   setDraggingSingle(false);
-                  void handleFileChange(e.dataTransfer.files?.[0], false);
+                  selectPhotoFile(e.dataTransfer.files?.[0], false);
                 }}
                 className={`rounded-xl border-2 border-dashed p-4 transition-colors ${
                   draggingSingle
@@ -669,7 +679,7 @@ export function MediaManagerPanel({
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         e.target.value = '';
-                        void handleFileChange(file, false);
+                        selectPhotoFile(file, false);
                       }}
                     />
                   </label>
@@ -709,7 +719,7 @@ export function MediaManagerPanel({
                 {url && uploadProgress === null && (
                   <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 font-sans text-xs text-emerald-900">
                     <span className="truncate font-semibold">
-                      Uploaded ready: {storagePath || title || 'Club image attached'}
+                      Photograph uploaded. Review it, then save to the library.
                     </span>
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
                   </div>
@@ -718,6 +728,15 @@ export function MediaManagerPanel({
             )}
 
             <div>
+              {pendingPhoto && uploadProgress === null && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
+                  <span className="min-w-0 truncate font-sans text-xs font-semibold text-slate-800">Selected: {pendingPhoto.name}</span>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => void handleFileChange(pendingPhoto, false)} className="min-h-[40px] rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-xs font-semibold text-white">Upload</button>
+                    <button type="button" onClick={() => { setPendingPhoto(null); setLocalPreviewUrl(null); }} className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-xs font-semibold text-slate-700">Cancel</button>
+                  </div>
+                </div>
+              )}
               <label className="block font-sans text-xs font-semibold text-slate-700">
                 Accessible Alt Text *
               </label>
@@ -1183,7 +1202,7 @@ export function MediaManagerPanel({
               onDrop={(e) => {
                 e.preventDefault();
                 setDraggingReplace(false);
-                void handleFileChange(e.dataTransfer.files?.[0], true);
+                selectPhotoFile(e.dataTransfer.files?.[0], true);
               }}
               className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-dashed p-4 transition-colors ${
                 draggingReplace ? 'border-[#C89B3C] bg-amber-50/70' : 'border-slate-300 bg-[#F8FAFC]'
@@ -1207,7 +1226,7 @@ export function MediaManagerPanel({
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     e.target.value = '';
-                    void handleFileChange(file, true);
+                    selectPhotoFile(file, true);
                   }}
                 />
               </label>

@@ -67,6 +67,7 @@ export function DirectImageUploadField({
   const [uploading, setUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
   const [uploadMode, setUploadMode] = useState<'new' | 'replace'>('new');
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -103,7 +104,16 @@ export function DirectImageUploadField({
 
   const folderLabel = resolveMediaStorageFolder(category, targetFolder);
 
-  const handleFileUpload = async (file: File, mode: 'new' | 'replace') => {
+  const handleFileSelect = (file: File, mode: 'new' | 'replace') => {
+    if (disabled || uploading) return;
+    setPendingFile(file); setUploadMode(mode); setErrorMsg(null); setStatusMsg(null);
+    const preview = URL.createObjectURL(file);
+    setLocalPreviewUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return preview; });
+  };
+
+  const handleFileUpload = async () => {
+    const file = pendingFile; const mode = uploadMode;
+    if (!file || disabled || uploading) return;
     if (disabled || uploading) return;
     setErrorMsg(null);
     setStatusMsg(null);
@@ -133,6 +143,7 @@ export function DirectImageUploadField({
           },
         });
         await onMediaLibraryUpdated();
+        setPendingFile(null);
         setStatusMsg('Image replaced and previous version archived.');
       } else {
         const cleanTitle = defaultTitlePrefix
@@ -155,6 +166,7 @@ export function DirectImageUploadField({
           },
         });
         onChange(created.id);
+        setPendingFile(null);
         await onMediaLibraryUpdated();
         setStatusMsg(
           created.status === 'published'
@@ -302,7 +314,7 @@ export function DirectImageUploadField({
                     : selectedMedia.status === 'pending_review'
                       ? 'Pending Review'
                       : 'Draft'}
-                  {selectedMedia.storagePath ? ` · ${selectedMedia.storagePath}` : ''}
+                  
                 </p>
               </div>
 
@@ -314,7 +326,7 @@ export function DirectImageUploadField({
                   }`}
                 >
                   <RefreshCw className="h-3.5 w-3.5 text-[#C89B3C]" aria-hidden="true" />
-                  <span>Replace Image</span>
+                  <span>Select Replacement</span>
                   <input
                     id={replaceInputId}
                     type="file"
@@ -323,7 +335,7 @@ export function DirectImageUploadField({
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       e.target.value = '';
-                      if (file) void handleFileUpload(file, 'replace');
+                      if (file) handleFileSelect(file, 'replace');
                     }}
                     className="sr-only"
                   />
@@ -400,7 +412,7 @@ export function DirectImageUploadField({
             e.preventDefault();
             setDragging(false);
             const file = e.dataTransfer.files?.[0];
-            if (file) void handleFileUpload(file, 'new');
+            if (file) handleFileSelect(file, 'new');
           }}
           className={`rounded-xl border-2 border-dashed p-4 transition-colors ${
             dragging
@@ -431,7 +443,7 @@ export function DirectImageUploadField({
                 }`}
               >
                 <Upload className="h-3.5 w-3.5 text-[#C89B3C]" aria-hidden="true" />
-                <span>Upload Image</span>
+                <span>Select Photograph</span>
                 <input
                   id={inputId}
                   type="file"
@@ -440,12 +452,17 @@ export function DirectImageUploadField({
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     e.target.value = '';
-                    if (file) void handleFileUpload(file, 'new');
+                    if (file) handleFileSelect(file, 'new');
                   }}
                   className="sr-only"
                 />
               </label>
 
+              {pendingFile && (
+                <button type="button" disabled={uploading || disabled} onClick={() => void handleFileUpload()} className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#C89B3C] px-4 py-2 font-sans text-xs font-bold text-[#0B162C] disabled:opacity-50">
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" /> {uploading ? `Uploading ${uploadPercent}%` : uploadMode === 'replace' ? 'Upload Replacement' : 'Upload'}
+                </button>
+              )}
               {activeMedia.length > 0 && (
                 <button
                   type="button"
@@ -606,6 +623,7 @@ export function MultiImageUploadGalleryField({
   const inputId = useId();
   const [dragging, setDragging] = useState(false);
   const [batchItems, setBatchItems] = useState<BatchUploadProgress[]>([]);
+  const [pendingGalleryFiles, setPendingGalleryFiles] = useState<File[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
@@ -635,8 +653,15 @@ export function MultiImageUploadGalleryField({
   const folderLabel = resolveMediaStorageFolder(category, targetFolder);
   const remainingSlots = Math.max(0, maxItems - values.length);
 
-  const handleBatchUpload = async (fileList: FileList | File[]) => {
+  const handleBatchUpload = (fileList: FileList | File[]) => {
     const files = Array.from(fileList).slice(0, remainingSlots);
+    if (files.length === 0) { if (remainingSlots === 0) setErrorMsg(`Maximum of ${maxItems} images reached for this section.`); return; }
+    setPendingGalleryFiles(files); setErrorMsg(null); setStatusMsg(null);
+  };
+
+  const uploadPendingGallery = async () => {
+    const files = pendingGalleryFiles;
+    if (files.length === 0) return;
     if (files.length === 0) {
       if (remainingSlots === 0) {
         setErrorMsg(`Maximum of ${maxItems} images reached for this section.`);
@@ -657,6 +682,7 @@ export function MultiImageUploadGalleryField({
 
     const nextIds = [...values];
     let uploadedCount = 0;
+    const failedFiles: File[] = [];
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
@@ -688,6 +714,7 @@ export function MultiImageUploadGalleryField({
           prev.map((item) => (item.key === itemKey ? { ...item, percent: 100 } : item)),
         );
       } catch (err) {
+        failedFiles.push(file);
         const msg = err instanceof Error ? err.message : 'Upload failed.';
         setBatchItems((prev) =>
           prev.map((item) => (item.key === itemKey ? { ...item, error: msg } : item)),
@@ -699,6 +726,7 @@ export function MultiImageUploadGalleryField({
     queue.forEach((q) => URL.revokeObjectURL(q.previewUrl));
     setBatchItems([]);
 
+    setPendingGalleryFiles(failedFiles);
     if (uploadedCount > 0) {
       onChange(nextIds);
       await onMediaLibraryUpdated();
@@ -817,6 +845,13 @@ export function MultiImageUploadGalleryField({
           </div>
         </div>
       </div>
+
+      {pendingGalleryFiles.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+          <span className="font-sans text-xs font-semibold text-amber-900">{pendingGalleryFiles.length} photograph(s) selected. Press Upload when ready.</span>
+          <button type="button" disabled={batchItems.length > 0 || disabled} onClick={() => void uploadPendingGallery()} className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-xs font-semibold text-white disabled:opacity-50"><Upload className="h-3.5 w-3.5" aria-hidden="true" /> Upload Selected Photos</button>
+        </div>
+      )}
 
       {/* Live Multi-Upload Progress Rows */}
       {batchItems.length > 0 && (

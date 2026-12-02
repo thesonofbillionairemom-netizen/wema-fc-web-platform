@@ -133,6 +133,9 @@ export function MediaManagerPanel({
   const [consentNotes, setConsentNotes] = useState('');
 
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [pendingSingleFile, setPendingSingleFile] = useState<File | null>(null);
+  const [pendingBatchFiles, setPendingBatchFiles] = useState<File[]>([]);
+  const [pendingReplacementFile, setPendingReplacementFile] = useState<File | null>(null);
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [draggingSingle, setDraggingSingle] = useState(false);
   const [draggingBatch, setDraggingBatch] = useState(false);
@@ -178,104 +181,84 @@ export function MediaManagerPanel({
     setMinorConsentConfirmed(false);
     setConsentNotes('');
     setLocalPreviewUrl(null);
+    setPendingSingleFile(null);
     setUploadProgress(null);
   };
 
-  const handleFileChange = async (file: File | undefined, isReplacement = false) => {
+  // File selection is deliberately separate from uploading.
+  const handleFileChange = (file: File | undefined, isReplacement = false) => {
     if (!file) return;
     setFeedback(null);
     const preview = URL.createObjectURL(file);
     if (isReplacement) {
-      setReplacementLocalPreview(preview);
+      setPendingReplacementFile(file);
+      setReplacementLocalPreview((previous) => { if (previous) URL.revokeObjectURL(previous); return preview; });
     } else {
-      setLocalPreviewUrl(preview);
-      if (!title.trim()) {
-        setTitle(file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '));
-      }
-      if (!altText.trim()) {
-        setAltText(`WEMA FC official photograph: ${file.name.replace(/\.[^.]+$/, '')}`);
-      }
+      setPendingSingleFile(file);
+      setLocalPreviewUrl((previous) => { if (previous) URL.revokeObjectURL(previous); return preview; });
+      if (!title.trim()) setTitle(file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '));
+      if (!altText.trim()) setAltText(`WEMA FC official photograph: ${file.name.replace(/\.[^.]+$/, '')}`);
     }
+  };
 
+  const uploadSelectedPhoto = async (isReplacement = false) => {
+    const file = isReplacement ? pendingReplacementFile : pendingSingleFile;
+    if (!file || uploadProgress !== null) return;
+    setFeedback(null);
     const targetCategory = isReplacement && replacingMedia ? replacingMedia.category : category;
     const targetFolder = resolveMediaStorageFolder(targetCategory);
-
-    setUploadProgress(0);
-    const initialVisibility =
-      isReplacement && replacingMedia
-        ? replacingMedia.status === 'published'
-          ? 'public'
-          : 'private'
-        : canPublishMedia && status === 'published'
-          ? 'public'
-          : 'private';
-
+    const initialVisibility = isReplacement && replacingMedia
+      ? (replacingMedia.status === 'published' ? 'public' : 'private')
+      : (canPublishMedia && status === 'published' ? 'public' : 'private');
     try {
       await authorizeStorageAction(isReplacement ? 'replace' : 'upload', targetFolder);
-      const ctrl = startMediaFileUpload(
-        file,
-        targetCategory,
-        actorUid,
-        (pct) => setUploadProgress(pct),
-        initialVisibility,
-        targetFolder,
-      );
+      setUploadProgress(0);
+      const ctrl = startMediaFileUpload(file, targetCategory, actorUid, setUploadProgress, initialVisibility, targetFolder);
       uploadCtrlRef.current = ctrl;
       const result = await ctrl.promise;
       if (isReplacement) {
         setReplacementUrl(result.url);
         setReplacementStoragePath(result.storagePath);
+        setPendingReplacementFile(null);
+        setFeedback({ type: 'ok', text: 'Replacement uploaded. Review it, then confirm Archive Old & Publish Replacement.' });
       } else {
         setUrl(result.url);
         setStoragePath(result.storagePath);
+        setPendingSingleFile(null);
+        setFeedback({ type: 'ok', text: 'Photograph uploaded. Complete the details and press Save.' });
       }
-      setFeedback({
-        type: 'ok',
-        text: 'Image uploaded to Firebase Storage. Review preview below and save or publish.',
-      });
     } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Unable to upload image file.',
-      });
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Unable to upload image file.' });
     } finally {
       uploadCtrlRef.current = null;
       setUploadProgress(null);
     }
   };
 
-  const handleBatchGalleryUpload = async (fileList: FileList | null) => {
+  const handleBatchGalleryUpload = (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0 || batchUploading) return;
-    const files = Array.from(fileList).slice(0, 15);
+    setPendingBatchFiles(Array.from(fileList).slice(0, 15));
+    setFeedback(null);
+  };
+
+  const uploadBatchGallery = async () => {
+    if (pendingBatchFiles.length === 0 || batchUploading) return;
+    const files = [...pendingBatchFiles];
     setBatchUploading(true);
     setFeedback(null);
     let successCount = 0;
-
     try {
       for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        setBatchProgressText(`Uploading photo ${i + 1} of ${files.length}: ${file.name}`);
-        await uploadAndCreateMediaAsset({
-          file,
-          actorUid,
-          actorEmail,
-          canPublish: canPublishMedia,
-          category: batchCategory,
-          assignedSection: 'Media Centre Gallery',
-        });
+        setBatchProgressText(`Uploading photo ${i + 1} of ${files.length}: ${files[i].name}`);
+        await uploadAndCreateMediaAsset({ file: files[i], actorUid, actorEmail, canPublish: canPublishMedia, category: batchCategory, assignedSection: 'Media Centre Gallery' });
         successCount += 1;
+        setPendingBatchFiles((current) => current.filter((file) => file !== files[i]));
       }
       await onRefresh();
-      setFeedback({
-        type: 'ok',
-        text: `Uploaded ${successCount} gallery ${successCount === 1 ? 'image' : 'images'} to "${batchCategory}".`,
-      });
+      setFeedback({ type: 'ok', text: `Uploaded ${successCount} gallery ${successCount === 1 ? 'image' : 'images'} to "${batchCategory}".` });
     } catch (err) {
       if (successCount > 0) await onRefresh();
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Batch gallery upload interrupted.',
-      });
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Batch upload interrupted. Remaining selected photos are ready to retry.' });
     } finally {
       setBatchUploading(false);
       setBatchProgressText(null);
@@ -286,6 +269,7 @@ export function MediaManagerPanel({
     event.preventDefault();
     setFeedback(null);
 
+    if (pendingSingleFile) { setFeedback({ type: 'err', text: 'Press Upload and wait for it to finish before saving.' }); return; }
     if (!isValidMediaUrl(url)) {
       setFeedback({
         type: 'err',
@@ -640,7 +624,7 @@ export function MediaManagerPanel({
                 onDrop={(e) => {
                   e.preventDefault();
                   setDraggingSingle(false);
-                  void handleFileChange(e.dataTransfer.files?.[0], false);
+                  handleFileChange(e.dataTransfer.files?.[0], false);
                 }}
                 className={`rounded-xl border-2 border-dashed p-4 transition-colors ${
                   draggingSingle
@@ -654,8 +638,7 @@ export function MediaManagerPanel({
                       Upload Photograph from Phone, Tablet, or Computer *
                     </p>
                     <p className="mt-0.5 font-sans text-xs text-slate-500">
-                      Drag &amp; drop or choose JPG, PNG, WebP, or AVIF (max 5 MB) · Folder:{' '}
-                      {resolveMediaStorageFolder(category)}/
+                      Choose JPG, PNG, WebP, or AVIF (max 5 MB). Select first, then press Upload.
                     </p>
                   </div>
 
@@ -669,7 +652,7 @@ export function MediaManagerPanel({
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         e.target.value = '';
-                        void handleFileChange(file, false);
+                        handleFileChange(file, false);
                       }}
                     />
                   </label>
@@ -706,13 +689,14 @@ export function MediaManagerPanel({
                   </div>
                 )}
 
-                {url && uploadProgress === null && (
-                  <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 font-sans text-xs text-emerald-900">
-                    <span className="truncate font-semibold">
-                      Uploaded ready: {storagePath || title || 'Club image attached'}
-                    </span>
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                {pendingSingleFile && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-3">
+                    <span className="min-w-0 truncate font-sans text-xs font-semibold text-amber-900">Selected: {pendingSingleFile.name}</span>
+                    <button type="button" onClick={() => uploadSelectedPhoto(false)} disabled={uploadProgress !== null} className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-sm font-semibold text-white disabled:opacity-50"><Upload className="h-4 w-4" aria-hidden="true" /> Upload</button>
                   </div>
+                )}
+                {url && uploadProgress === null && !pendingSingleFile && (
+                  <div className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 font-sans text-xs text-emerald-900"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" /><span className="font-semibold">Photograph uploaded. Press Save to finish.</span></div>
                 )}
               </div>
             )}
@@ -1007,7 +991,7 @@ export function MediaManagerPanel({
         onDrop={(e) => {
           e.preventDefault();
           setDraggingBatch(false);
-          void handleBatchGalleryUpload(e.dataTransfer.files);
+          handleBatchGalleryUpload(e.dataTransfer.files);
         }}
         className={`rounded-xl border-2 border-dashed p-6 transition-colors ${
           draggingBatch ? 'border-[#C89B3C] bg-amber-50/70' : 'border-slate-300 bg-white'
@@ -1035,7 +1019,7 @@ export function MediaManagerPanel({
             >
               {MEDIA_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
-                  {cat} ({resolveMediaStorageFolder(cat)}/)
+                  {cat}
                 </option>
               ))}
             </select>
@@ -1054,7 +1038,7 @@ export function MediaManagerPanel({
                 accept="image/jpeg,image/png,image/webp,image/avif,.jpg,.jpeg,.png,.webp,.avif"
                 className="sr-only"
                 onChange={(e) => {
-                  void handleBatchGalleryUpload(e.target.files);
+                  handleBatchGalleryUpload(e.target.files);
                   e.target.value = '';
                 }}
               />
@@ -1062,11 +1046,13 @@ export function MediaManagerPanel({
           </div>
         </div>
 
-        {batchProgressText && (
-          <p className="mt-3 rounded-lg border border-[#C89B3C]/40 bg-[#0B162C] px-3.5 py-2.5 font-sans text-xs font-semibold text-[#C89B3C]">
-            {batchProgressText}
-          </p>
+        {pendingBatchFiles.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+            <p className="font-sans text-xs font-semibold text-amber-900">{pendingBatchFiles.length} photograph(s) selected.</p>
+            <button type="button" onClick={uploadBatchGallery} disabled={batchUploading} className="min-h-[42px] rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-sm font-semibold text-white disabled:opacity-50">Upload Selected Photos</button>
+          </div>
         )}
+        {batchProgressText && <p className="mt-3 rounded-lg border border-[#C89B3C]/40 bg-[#0B162C] px-3.5 py-2.5 font-sans text-xs font-semibold text-[#C89B3C]">{batchProgressText}</p>}
       </div>
 
       {/* Replacement Modal With Pre-Publish Live Preview */}
@@ -1183,7 +1169,7 @@ export function MediaManagerPanel({
               onDrop={(e) => {
                 e.preventDefault();
                 setDraggingReplace(false);
-                void handleFileChange(e.dataTransfer.files?.[0], true);
+                handleFileChange(e.dataTransfer.files?.[0], true);
               }}
               className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-dashed p-4 transition-colors ${
                 draggingReplace ? 'border-[#C89B3C] bg-amber-50/70' : 'border-slate-300 bg-[#F8FAFC]'
@@ -1194,7 +1180,7 @@ export function MediaManagerPanel({
                   Upload Replacement Photograph (JPG, PNG, WebP, AVIF · Max 5 MB)
                 </p>
                 <p className="mt-0.5 font-sans text-[11px] text-slate-500">
-                  Target folder: {resolveMediaStorageFolder(replacingMedia.category)}/
+                  Select a replacement photograph, then press Upload before publishing.
                 </p>
               </div>
               <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-sm font-semibold text-white hover:bg-[#132240]">
@@ -1207,10 +1193,16 @@ export function MediaManagerPanel({
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     e.target.value = '';
-                    void handleFileChange(file, true);
+                    handleFileChange(file, true);
                   }}
                 />
               </label>
+              {pendingReplacementFile && uploadProgress === null && (
+                <div className="w-full flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                  <span className="truncate font-sans text-xs font-semibold text-amber-900">Selected: {pendingReplacementFile.name}</span>
+                  <button type="button" onClick={() => uploadSelectedPhoto(true)} className="min-h-[40px] rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-sm font-semibold text-white">Upload Replacement</button>
+                </div>
+              )}
               {uploadProgress !== null && (
                 <div className="w-full space-y-1.5">
                   <div className="flex items-center justify-between font-sans text-xs font-semibold text-[#9A7220]">

@@ -196,8 +196,8 @@ export function MediaManagerPanel({
     } else {
       setPendingSingleFile(file);
       setLocalPreviewUrl((previous) => { if (previous) URL.revokeObjectURL(previous); return preview; });
-      if (!title.trim()) setTitle(file.name.replace(/\\.[^.]+$/, '').replace(/[-_]+/g, ' '));
-      if (!altText.trim()) setAltText(`WEMA FC official photograph: ${file.name.replace(/\\.[^.]+$/, '')}`);
+      if (!title.trim()) setTitle(file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '));
+      if (!altText.trim()) setAltText(`WEMA FC official photograph: ${file.name.replace(/\.[^.]+$/, '')}`);
     }
   };
 

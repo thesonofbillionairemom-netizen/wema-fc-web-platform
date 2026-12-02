@@ -135,6 +135,7 @@ export function MediaManagerPanel({
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [pendingPhoto, setPendingPhoto] = useState<File | null>(null);
   const [pendingReplacementPhoto, setPendingReplacementPhoto] = useState<File | null>(null);
+  const [pendingBatchFiles, setPendingBatchFiles] = useState<File[]>([]);
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [draggingSingle, setDraggingSingle] = useState(false);
   const [draggingBatch, setDraggingBatch] = useState(false);
@@ -182,6 +183,7 @@ export function MediaManagerPanel({
     setLocalPreviewUrl(null);
     setPendingPhoto(null);
     setPendingReplacementPhoto(null);
+    setPendingBatchFiles([]);
     setUploadProgress(null);
   };
 
@@ -235,9 +237,11 @@ export function MediaManagerPanel({
       if (isReplacement) {
         setReplacementUrl(result.url);
         setReplacementStoragePath(result.storagePath);
+        setPendingReplacementPhoto(null);
       } else {
         setUrl(result.url);
         setStoragePath(result.storagePath);
+        setPendingPhoto(null);
       }
       setFeedback({
         type: 'ok',
@@ -254,7 +258,7 @@ export function MediaManagerPanel({
     }
   };
 
-  const handleBatchGalleryUpload = async (fileList: FileList | null) => {
+  const handleBatchGalleryUpload = async (fileList: File[] | FileList | null) => {
     if (!fileList || fileList.length === 0 || batchUploading) return;
     const files = Array.from(fileList).slice(0, 15);
     setBatchUploading(true);
@@ -1026,7 +1030,7 @@ export function MediaManagerPanel({
         onDrop={(e) => {
           e.preventDefault();
           setDraggingBatch(false);
-          void handleBatchGalleryUpload(e.dataTransfer.files);
+          setPendingBatchFiles(Array.from(e.dataTransfer.files).slice(0, 15));
         }}
         className={`rounded-xl border-2 border-dashed p-6 transition-colors ${
           draggingBatch ? 'border-[#C89B3C] bg-amber-50/70' : 'border-slate-300 bg-white'
@@ -1054,7 +1058,7 @@ export function MediaManagerPanel({
             >
               {MEDIA_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
-                  {cat} ({resolveMediaStorageFolder(cat)}/)
+                  {cat}
                 </option>
               ))}
             </select>
@@ -1073,13 +1077,23 @@ export function MediaManagerPanel({
                 accept="image/jpeg,image/png,image/webp,image/avif,.jpg,.jpeg,.png,.webp,.avif"
                 className="sr-only"
                 onChange={(e) => {
-                  void handleBatchGalleryUpload(e.target.files);
+                  setPendingBatchFiles(Array.from(e.target.files || []).slice(0, 15));
                   e.target.value = '';
                 }}
               />
             </label>
           </div>
         </div>
+
+        {pendingBatchFiles.length > 0 && !batchUploading && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
+            <span className="font-sans text-xs font-semibold text-slate-800">{pendingBatchFiles.length} photographs selected</span>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => void handleBatchGalleryUpload(pendingBatchFiles)} className="min-h-[40px] rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-xs font-semibold text-white">Upload Selected Photos</button>
+              <button type="button" onClick={() => setPendingBatchFiles([])} className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-xs font-semibold text-slate-700">Cancel</button>
+            </div>
+          </div>
+        )}
 
         {batchProgressText && (
           <p className="mt-3 rounded-lg border border-[#C89B3C]/40 bg-[#0B162C] px-3.5 py-2.5 font-sans text-xs font-semibold text-[#C89B3C]">
@@ -1213,7 +1227,7 @@ export function MediaManagerPanel({
                   Upload Replacement Photograph (JPG, PNG, WebP, AVIF · Max 5 MB)
                 </p>
                 <p className="mt-0.5 font-sans text-[11px] text-slate-500">
-                  Target folder: {resolveMediaStorageFolder(replacingMedia.category)}/
+                  Select a replacement photograph from your device. Upload it, review the preview, then publish.
                 </p>
               </div>
               <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-sm font-semibold text-white hover:bg-[#132240]">
@@ -1230,6 +1244,12 @@ export function MediaManagerPanel({
                   }}
                 />
               </label>
+              {pendingReplacementPhoto && uploadProgress === null && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
+                  <span className="truncate font-sans text-xs font-semibold text-slate-800">Selected: {pendingReplacementPhoto.name}</span>
+                  <button type="button" onClick={() => void handleFileChange(pendingReplacementPhoto, true)} className="min-h-[40px] rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-xs font-semibold text-white">Upload Replacement</button>
+                </div>
+              )}
               {uploadProgress !== null && (
                 <div className="w-full space-y-1.5">
                   <div className="flex items-center justify-between font-sans text-xs font-semibold text-[#9A7220]">

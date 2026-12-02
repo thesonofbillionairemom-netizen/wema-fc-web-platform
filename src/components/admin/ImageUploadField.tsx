@@ -680,6 +680,7 @@ export function MultiImageUploadGalleryField({
 
     const nextIds = [...values];
     let uploadedCount = 0;
+    const failedFiles: File[] = [];
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
@@ -715,13 +716,14 @@ export function MultiImageUploadGalleryField({
         setBatchItems((prev) =>
           prev.map((item) => (item.key === itemKey ? { ...item, error: msg } : item)),
         );
+        failedFiles.push(file);
         setErrorMsg(msg);
       }
     }
 
     queue.forEach((q) => URL.revokeObjectURL(q.previewUrl));
     setBatchItems([]);
-    setPendingFiles([]);
+    setPendingFiles(failedFiles);
 
     if (uploadedCount > 0) {
       onChange(nextIds);

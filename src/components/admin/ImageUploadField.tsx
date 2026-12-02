@@ -12,7 +12,6 @@ import {
 import { CropAspect, MediaAsset, MediaCategory } from '@/src/types/club';
 import {
   deleteMediaAssetWithStorageCleanup,
-  resolveMediaStorageFolder,
   StructuredStorageFolder,
   uploadAndCreateMediaAsset,
   uploadAndReplaceMediaAsset,
@@ -111,8 +110,6 @@ export function DirectImageUploadField({
     setPendingMode(mode);
   };
 
-  const folderLabel = resolveMediaStorageFolder(category, targetFolder);
-
   const handleFileUpload = async (file: File, mode: 'new' | 'replace') => {
     if (disabled || uploading) return;
     setErrorMsg(null);
@@ -170,8 +167,8 @@ export function DirectImageUploadField({
         await onMediaLibraryUpdated();
         setStatusMsg(
           created.status === 'published'
-            ? 'Image uploaded to Firebase Storage and linked.'
-            : 'Image uploaded and queued for administrator review.',
+            ? 'Photograph uploaded and attached. Press Save on the form to apply it.'
+            : 'Photograph uploaded and queued for review. Press Save on the form; it will appear after approval.',
         );
       }
     } catch (err) {
@@ -454,7 +451,7 @@ export function DirectImageUploadField({
                 }`}
               >
                 <Upload className="h-3.5 w-3.5 text-[#C89B3C]" aria-hidden="true" />
-                <span>Upload Image</span>
+                <span>Select Photograph</span>
                 <input
                   id={inputId}
                   type="file"

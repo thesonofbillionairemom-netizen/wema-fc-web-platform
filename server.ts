@@ -21,19 +21,26 @@ const IS_PRODUCTION =
 
 interface FirebaseConfigFile {
   projectId: string;
+  firestoreDatabaseId?: string;
 }
 
-function loadFirebaseProjectId(): string {
+function loadFirebaseRuntimeConfig(): { projectId: string; firestoreDatabaseId: string } {
   const configPath = path.resolve(ROOT_DIR, 'firebase-applet-config.json');
   const raw = fs.readFileSync(configPath, 'utf8');
   const parsed = JSON.parse(raw) as FirebaseConfigFile;
   if (!parsed.projectId || typeof parsed.projectId !== 'string') {
     throw new Error('Missing projectId in firebase-applet-config.json');
   }
-  return parsed.projectId;
+  const firestoreDatabaseId =
+    parsed.firestoreDatabaseId && typeof parsed.firestoreDatabaseId === 'string'
+      ? parsed.firestoreDatabaseId
+      : '(default)';
+  return { projectId: parsed.projectId, firestoreDatabaseId };
 }
 
-const FIREBASE_PROJECT_ID = loadFirebaseProjectId();
+const FIREBASE_CONFIG = loadFirebaseRuntimeConfig();
+const FIREBASE_PROJECT_ID = FIREBASE_CONFIG.projectId;
+const FIREBASE_DATABASE_ID = FIREBASE_CONFIG.firestoreDatabaseId;
 const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
@@ -183,10 +190,10 @@ function safeTimingEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(digestA, digestB);
 }
 
-async function authenticateBearer(
+async function authenticateBearerWithRawToken(
   req: Request,
   verifyTokenFn: (token: string) => Promise<DecodedFirebaseToken> = verifyFirebaseIdToken,
-): Promise<DecodedFirebaseToken> {
+): Promise<{ decoded: DecodedFirebaseToken; rawToken: string }> {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) {
     throw new Error('Missing Authorization Bearer token.');
@@ -195,13 +202,76 @@ async function authenticateBearer(
   if (!token) {
     throw new Error('Empty Bearer token.');
   }
-  return verifyTokenFn(token);
+  const decoded = await verifyTokenFn(token);
+  return { decoded, rawToken: token };
+}
+
+async function authenticateBearer(
+  req: Request,
+  verifyTokenFn: (token: string) => Promise<DecodedFirebaseToken> = verifyFirebaseIdToken,
+): Promise<DecodedFirebaseToken> {
+  const { decoded } = await authenticateBearerWithRawToken(req, verifyTokenFn);
+  return decoded;
+}
+
+interface FirestoreValue {
+  stringValue?: string;
+  booleanValue?: boolean;
+  mapValue?: { fields?: Record<string, FirestoreValue> };
+}
+
+interface FirestoreDocumentResponse {
+  fields?: Record<string, FirestoreValue>;
+}
+
+const FOLDER_PERMISSION_MAP: Record<string, string[]> = {
+  'club/logo': ['manageBranding', 'manageMedia', 'approveChanges'],
+  'club/hero': ['manageBranding', 'editHomepage', 'changeAppearance', 'manageMedia', 'approveChanges'],
+  players: ['managePlayers', 'manageLineups', 'manageLegends', 'manageMedia', 'approveChanges'],
+  coaches: ['managePlayers', 'manageLineups', 'manageLegends', 'manageMedia', 'approveChanges'],
+  trophies: ['manageTrophies', 'manageMedia', 'approveChanges'],
+  matches: ['manageFixtures', 'manageLineups', 'manageMedia', 'approveChanges'],
+  news: ['publishNews', 'managePages', 'manageMedia', 'approveChanges'],
+  gallery: ['manageMedia', 'manageCommunity', 'editHistory', 'approveChanges'],
+  history: ['editHistory', 'manageLegends', 'manageMedia', 'approveChanges'],
+  sponsors: ['manageSponsors', 'manageBranding', 'manageMedia', 'approveChanges'],
+  events: ['manageCalendar', 'manageFixtures', 'managePlayers', 'editHistory', 'manageMedia', 'approveChanges'],
+};
+
+async function fetchFirestoreDocumentWithCallerToken(
+  docPath: string,
+  callerToken: string,
+): Promise<FirestoreDocumentResponse | null> {
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/${docPath}`;
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${callerToken}` },
+  });
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new Error(`Firestore authorization check returned HTTP ${response.status}.`);
+  }
+  return (await response.json()) as FirestoreDocumentResponse;
+}
+
+export interface StorageAuthResult {
+  authorized: boolean;
+  uid: string;
+  role?: string;
+  reason?: string;
 }
 
 export interface ApiAppOptions {
   verifyIdTokenFn?: (token: string) => Promise<DecodedFirebaseToken>;
   bootstrapFile?: string;
   getEnvSetupCode?: () => string;
+  authorizeStorageActionFn?: (input: {
+    decoded: DecodedFirebaseToken;
+    rawToken: string;
+    action: 'upload' | 'replace' | 'delete';
+    folder: string;
+  }) => Promise<StorageAuthResult>;
 }
 
 export function createApiApp(options: ApiAppOptions = {}): express.Express {
@@ -347,6 +417,248 @@ export function createApiApp(options: ApiAppOptions = {}): express.Express {
       res.status(401).json({
         verified: false,
         error: error instanceof Error ? error.message : 'Unable to verify owner session.',
+      });
+    }
+  });
+
+  app.post('/api/storage/authorize-action', async (req: Request, res: Response) => {
+    let authContext: { decoded: DecodedFirebaseToken; rawToken: string };
+    try {
+      authContext = await authenticateBearerWithRawToken(req, verifyTokenFn);
+    } catch (error) {
+      res.status(401).json({
+        authorized: false,
+        error: error instanceof Error ? error.message : 'Authentication required.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as { action?: unknown; folder?: unknown };
+    const action = body.action;
+    const folder = typeof body.folder === 'string' ? body.folder.trim() : '';
+
+    if (action !== 'upload' && action !== 'replace' && action !== 'delete') {
+      res.status(400).json({ authorized: false, error: 'Unsupported storage action.' });
+      return;
+    }
+    if (!folder || !(folder in FOLDER_PERMISSION_MAP)) {
+      res.status(400).json({ authorized: false, error: 'Unapproved target storage folder.' });
+      return;
+    }
+
+    const { decoded, rawToken } = authContext;
+
+    if (options.authorizeStorageActionFn) {
+      const custom = await options.authorizeStorageActionFn({
+        decoded,
+        rawToken,
+        action,
+        folder,
+      });
+      if (!custom.authorized) {
+        res.status(403).json({
+          authorized: false,
+          error: custom.reason || 'Insufficient administrator permissions for this storage action.',
+        });
+        return;
+      }
+      res.json({ authorized: true, uid: custom.uid, role: custom.role || 'admin', folder, action });
+      return;
+    }
+
+    const verifiedEmail = (decoded.email || '').trim().toLowerCase();
+    const isDesignatedOwner =
+      decoded.email_verified === true && verifiedEmail === DESIGNATED_OWNER_EMAIL;
+
+    try {
+      const roleDoc = await fetchFirestoreDocumentWithCallerToken(
+        `adminRoles/${encodeURIComponent(decoded.sub)}`,
+        rawToken,
+      );
+
+      if (!roleDoc?.fields) {
+        if (isDesignatedOwner) {
+          res.json({
+            authorized: true,
+            uid: decoded.sub,
+            role: 'super_admin',
+            folder,
+            action,
+          });
+          return;
+        }
+        res.status(403).json({
+          authorized: false,
+          error: 'No active administrator role record found for this account.',
+        });
+        return;
+      }
+
+      const fields = roleDoc.fields;
+      const isActive = fields.active?.booleanValue === true;
+      const accountStatus = fields.accountStatus?.stringValue || 'active';
+      const roleName = fields.role?.stringValue || 'custom';
+
+      if (!isActive || accountStatus === 'suspended' || accountStatus === 'revoked') {
+        res.status(403).json({
+          authorized: false,
+          error: 'Your administrator account is suspended or revoked and cannot modify media.',
+        });
+        return;
+      }
+
+      if (roleName === 'super_admin' && isDesignatedOwner) {
+        res.json({ authorized: true, uid: decoded.sub, role: 'super_admin', folder, action });
+        return;
+      }
+
+      if (roleName === 'club_admin') {
+        res.json({ authorized: true, uid: decoded.sub, role: 'club_admin', folder, action });
+        return;
+      }
+
+      const permFields = fields.permissions?.mapValue?.fields || {};
+      const requiredPerms = FOLDER_PERMISSION_MAP[folder] || [];
+      const hasRequiredPermission = requiredPerms.some(
+        (perm) => permFields[perm]?.booleanValue === true,
+      );
+
+      if (!hasRequiredPermission) {
+        res.status(403).json({
+          authorized: false,
+          error: `Your administrator role does not include upload or management permission for ${folder}.`,
+        });
+        return;
+      }
+
+      res.json({ authorized: true, uid: decoded.sub, role: roleName, folder, action });
+    } catch (error) {
+      res.status(403).json({
+        authorized: false,
+        error:
+          error instanceof Error
+            ? error.message
+            : 'Unable to validate administrator media permissions.',
+      });
+    }
+  });
+
+  app.post('/api/admin/authorize-action', async (req: Request, res: Response) => {
+    let authContext: { decoded: DecodedFirebaseToken; rawToken: string };
+    try {
+      authContext = await authenticateBearerWithRawToken(req, verifyTokenFn);
+    } catch (error) {
+      res.status(401).json({
+        authorized: false,
+        error: error instanceof Error ? error.message : 'Authentication required.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as { operation?: unknown };
+    const operation = typeof body.operation === 'string' ? body.operation.trim() : '';
+    const allowedOperations = [
+      'manage_admins',
+      'configure_policies',
+      'manage_calendar',
+      'approve_content',
+      'export_data',
+    ];
+    if (!allowedOperations.includes(operation)) {
+      res.status(400).json({ authorized: false, error: 'Unsupported administrative operation.' });
+      return;
+    }
+
+    const { decoded, rawToken } = authContext;
+    const verifiedEmail = (decoded.email || '').trim().toLowerCase();
+    const isDesignatedOwner =
+      decoded.email_verified === true && verifiedEmail === DESIGNATED_OWNER_EMAIL;
+
+    try {
+      const roleDoc = await fetchFirestoreDocumentWithCallerToken(
+        `adminRoles/${encodeURIComponent(decoded.sub)}`,
+        rawToken,
+      );
+
+      if (!roleDoc?.fields) {
+        if (isDesignatedOwner) {
+          res.json({ authorized: true, uid: decoded.sub, role: 'super_admin', operation });
+          return;
+        }
+        res.status(403).json({
+          authorized: false,
+          error: 'No active administrator record exists for this account.',
+        });
+        return;
+      }
+
+      const fields = roleDoc.fields;
+      const isActive = fields.active?.booleanValue === true;
+      const accountStatus = fields.accountStatus?.stringValue || 'active';
+      const roleName = fields.role?.stringValue || 'custom';
+      const permFields = fields.permissions?.mapValue?.fields || {};
+
+      if (!isActive || accountStatus === 'suspended' || accountStatus === 'revoked') {
+        res.status(403).json({
+          authorized: false,
+          error: 'Your administrator account is suspended or revoked.',
+        });
+        return;
+      }
+
+      const isSuperAdminAccount = roleName === 'super_admin' && isDesignatedOwner;
+      if (operation === 'manage_admins' || operation === 'configure_policies') {
+        if (!isSuperAdminAccount) {
+          res.status(403).json({
+            authorized: false,
+            error: 'Only the permanent WEMA FC Platform Owner may manage administrators or platform policies.',
+          });
+          return;
+        }
+        res.json({ authorized: true, uid: decoded.sub, role: 'super_admin', operation });
+        return;
+      }
+
+      if (isSuperAdminAccount) {
+        res.json({ authorized: true, uid: decoded.sub, role: 'super_admin', operation });
+        return;
+      }
+
+      if (operation === 'export_data' && permFields.exportData?.booleanValue === true) {
+        res.json({ authorized: true, uid: decoded.sub, role: roleName, operation });
+        return;
+      }
+
+      if (
+        operation === 'approve_content' &&
+        (roleName === 'club_admin' || permFields.approveChanges?.booleanValue === true)
+      ) {
+        res.json({ authorized: true, uid: decoded.sub, role: roleName, operation });
+        return;
+      }
+
+      if (
+        operation === 'manage_calendar' &&
+        (roleName === 'club_admin' ||
+          permFields.manageCalendar?.booleanValue === true ||
+          permFields.manageFixtures?.booleanValue === true ||
+          permFields.managePlayers?.booleanValue === true ||
+          permFields.editHistory?.booleanValue === true ||
+          permFields.manageMedia?.booleanValue === true ||
+          permFields.approveChanges?.booleanValue === true)
+      ) {
+        res.json({ authorized: true, uid: decoded.sub, role: roleName, operation });
+        return;
+      }
+
+      res.status(403).json({
+        authorized: false,
+        error: 'Insufficient administrator permissions for this operation.',
+      });
+    } catch (error) {
+      res.status(403).json({
+        authorized: false,
+        error: error instanceof Error ? error.message : 'Authorization validation failed.',
       });
     }
   });

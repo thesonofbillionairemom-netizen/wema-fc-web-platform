@@ -58,6 +58,11 @@ export const PRIMARY_NAV_GROUPS: NavGroup[] = [
         description: 'Upcoming fixtures, verified match results, and reports.',
       },
       {
+        label: 'Official Club Calendar',
+        to: '/calendar',
+        description: 'Matches, training, anniversaries, and club dates in EAT.',
+      },
+      {
         label: 'Seasons Archive',
         to: '/seasons',
         description: 'Historical season records, rosters, and statistics.',
@@ -105,6 +110,7 @@ export const ALL_PUBLIC_PAGES: NavRouteItem[] = [
   { label: 'Trophy Cabinet', to: '/trophies', description: 'Verified trophies and 2026 honours.' },
   { label: 'Teams & Players', to: '/teams', description: 'Squad directory and player profiles.' },
   { label: 'Fixtures & Results', to: '/fixtures', description: 'Schedules, results, and match reports.' },
+  { label: 'Official Club Calendar', to: '/calendar', description: 'Official schedule in Africa/Nairobi (EAT).' },
   { label: 'Seasons Archive', to: '/seasons', description: 'Historical season records and rosters.' },
   { label: 'Media Centre', to: '/media', description: 'Categorized club photography and video gallery.' },
   { label: 'Newsroom', to: '/news', description: 'Announcements, match reports, and club news.' },

@@ -127,7 +127,7 @@ async function runTests() {
       }),
     );
 
-    // 4. Authorized admin & superadmin uploads, metadata updates, and deletes
+    // 4. Authorized admin & superadmin uploads across structured folders, metadata updates, and deletes
     const folders = ['branding', 'teams', 'players', 'trophies', 'history', 'matches', 'news', 'community'];
     for (const folder of folders) {
       await assertSucceeds(
@@ -137,6 +137,28 @@ async function runTests() {
         }),
       );
     }
+
+    const structuredFolders = [
+      'club/logo',
+      'club/hero',
+      'players',
+      'coaches',
+      'trophies',
+      'matches',
+      'news',
+      'gallery',
+      'history',
+      'sponsors',
+    ];
+    for (const pathFolder of structuredFolders) {
+      await assertSucceeds(
+        uploadBytes(ref(adminUser, `${pathFolder}/1733000000-verified.webp`), JPEG_BYTES, {
+          contentType: 'image/webp',
+          customMetadata: { visibility: 'private', uploadedBy: 'admin-1' },
+        }),
+      );
+    }
+
     await assertSucceeds(
       updateMetadata(ref(superAdminUser, 'media/teams/verified-teams.jpg'), {
         customMetadata: { visibility: 'public', uploadedBy: 'admin-1' },
@@ -144,10 +166,17 @@ async function runTests() {
     );
     await assertSucceeds(getBytes(ref(unauth, 'media/teams/verified-teams.jpg')));
     await assertSucceeds(deleteObject(ref(superAdminUser, 'media/community/verified-community.jpg')));
+    await assertSucceeds(deleteObject(ref(adminUser, 'club/logo/1733000000-verified.webp')));
 
     // 5. Role revocation immediately revokes write & delete access
     await assertFails(
       uploadBytes(ref(revokedAdmin, 'media/news/after-revoke.jpg'), JPEG_BYTES, {
+        contentType: 'image/jpeg',
+        customMetadata: { visibility: 'public', uploadedBy: 'admin-1' },
+      }),
+    );
+    await assertFails(
+      uploadBytes(ref(revokedAdmin, 'players/after-revoke.jpg'), JPEG_BYTES, {
         contentType: 'image/jpeg',
         customMetadata: { visibility: 'public', uploadedBy: 'admin-1' },
       }),

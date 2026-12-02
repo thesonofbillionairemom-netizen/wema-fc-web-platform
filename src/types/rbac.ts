@@ -10,6 +10,7 @@ export const PERMISSION_KEYS = [
   'manageTrophies',
   'editHistory',
   'manageFixtures',
+  'manageCalendar',
   'publishNews',
   'manageSponsors',
   'manageCommunity',
@@ -77,14 +78,14 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   },
   {
     key: 'manageMedia',
-    label: 'Manage Club Photography',
-    description: 'Upload, frame, tag, replace, and organize official WEMA FC photographs.',
+    label: 'Manage Club Photography & Media',
+    description: 'Upload, frame, tag by season/competition, replace, and organize WEMA FC media.',
     category: 'Football & Heritage',
   },
   {
     key: 'managePlayers',
-    label: 'Manage Squad & Players',
-    description: 'Create and edit current and former WEMA FC player profiles.',
+    label: 'Manage Squad, Players & Coaches',
+    description: 'Create and edit current/former WEMA FC player profiles and coaching staff records.',
     category: 'Football & Heritage',
   },
   {
@@ -107,14 +108,20 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   },
   {
     key: 'editHistory',
-    label: 'Edit Club History (2010+)',
-    description: 'Add and verify historical milestones from the 2010 founding onwards.',
+    label: 'Edit Club History & Season Archives (2010+)',
+    description: 'Add and verify historical milestones and season archives from 2010 onwards.',
     category: 'Football & Heritage',
   },
   {
     key: 'manageFixtures',
     label: 'Manage Fixtures & Results',
-    description: 'Schedule matches, record verified scores, and attach match reports.',
+    description: 'Schedule matches, record verified scores, Man of the Match, and match reports.',
+    category: 'Football & Heritage',
+  },
+  {
+    key: 'manageCalendar',
+    label: 'Manage Official Club Calendar (EAT)',
+    description: 'Schedule matches, training, club meetings, anniversaries, and special events in Africa/Nairobi time.',
     category: 'Football & Heritage',
   },
   {
@@ -137,15 +144,15 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   },
   {
     key: 'approveChanges',
-    label: 'Approve & Publish Changes',
-    description: 'Approve pending_review submissions, publish live records, or reject edits.',
+    label: 'Approve, Request Corrections & Publish',
+    description: 'Review submissions, request corrections, approve pending items, and publish live.',
     category: 'Governance & Security',
     ownerRecommended: true,
   },
   {
     key: 'manageAdmins',
     label: 'Manage Delegated Administrators',
-    description: 'Invite team officials, modify non-owner permissions, and suspend/revoke access.',
+    description: 'Invite team officials, modify non-owner permissions, and suspend/revoke access (Super Admin exclusive recommended).',
     category: 'Governance & Security',
     ownerRecommended: true,
   },
@@ -166,7 +173,7 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   {
     key: 'restoreArchived',
     label: 'Restore Archived Records',
-    description: 'Recover archived photographs, players, fixtures, trophies, and articles.',
+    description: 'Recover archived photographs, players, fixtures, events, trophies, and articles.',
     category: 'Governance & Security',
     ownerRecommended: true,
   },
@@ -213,6 +220,7 @@ export function createDefaultPermissions(role: AdminRoleType): PermissionMap {
       manageTrophies: true,
       editHistory: true,
       manageFixtures: true,
+      manageCalendar: true,
       publishNews: false,
       managePages: true,
       manageCommunity: true,
@@ -234,65 +242,82 @@ export interface CustomRolePreset {
 
 export const PRESET_CUSTOM_ROLES: CustomRolePreset[] = [
   {
-    id: 'preset-media-manager',
-    name: 'Media Manager',
-    description: 'Full control over club photographs, focal framing, and media approvals.',
+    id: 'preset-match-administrator',
+    name: 'Match Administrator',
+    description:
+      'Manages match fixtures, scores, lineups, Man of the Match, matchday photography, tournaments, and match calendar events.',
     permissions: {
       ...createEmptyPermissions(false),
       viewDashboard: true,
+      manageFixtures: true,
+      manageLineups: true,
+      manageCalendar: true,
       manageMedia: true,
       viewAnalytics: true,
     },
   },
   {
-    id: 'preset-team-manager',
-    name: 'Team Manager',
-    description: 'Manages squad profiles, matchday tactical lineups, and fixtures/results.',
+    id: 'preset-team-administrator',
+    name: 'Team Administrator',
+    description:
+      'Manages current & former players, coaches & technical staff, squad registrations, training sessions, and team portraits.',
     permissions: {
       ...createEmptyPermissions(false),
       viewDashboard: true,
       managePlayers: true,
       manageLineups: true,
-      manageFixtures: true,
+      manageCalendar: true,
+      manageMedia: true,
       viewAnalytics: true,
     },
   },
   {
-    id: 'preset-club-historian',
-    name: 'Club Historian',
-    description: 'Curates WEMA FC timeline since 2010, Trophy Cabinet, and Hall of Fame.',
+    id: 'preset-history-administrator',
+    name: 'History Administrator',
+    description:
+      'Preserves WEMA FC history since 2010, season archives, trophy records, Hall of Fame, anniversaries, and archival photos.',
     permissions: {
       ...createEmptyPermissions(false),
       viewDashboard: true,
       editHistory: true,
       manageTrophies: true,
       manageLegends: true,
+      manageCalendar: true,
       manageMedia: true,
+      viewAnalytics: true,
     },
   },
   {
-    id: 'preset-communications-officer',
-    name: 'Communications Officer',
-    description: 'Publishes news announcements, manages sponsors, community, and inbox.',
+    id: 'preset-media-administrator',
+    name: 'Media Administrator',
+    description:
+      'Manages photos, videos, season/competition galleries, promotional match posters, announcements, and media calendar dates.',
     permissions: {
       ...createEmptyPermissions(false),
       viewDashboard: true,
+      manageMedia: true,
       publishNews: true,
+      manageCalendar: true,
       manageCommunity: true,
-      manageSponsors: true,
-      managePages: true,
+      viewAnalytics: true,
     },
   },
   {
-    id: 'preset-matchday-editor',
-    name: 'Matchday Editor',
-    description: 'Updates match scores, tactical lineups, and submits matchday photos for review.',
+    id: 'preset-content-reviewer',
+    name: 'Content Editor / Reviewer',
+    description:
+      'Reviews submitted content and calendar entries, requests corrections, approves or rejects submissions, and publishes approved records.',
     permissions: {
       ...createEmptyPermissions(false),
       viewDashboard: true,
-      manageFixtures: true,
-      manageLineups: true,
+      approveChanges: true,
+      publishNews: true,
+      managePages: true,
+      editHistory: true,
       manageMedia: true,
+      manageCalendar: true,
+      viewAuditLogs: true,
+      viewAnalytics: true,
     },
   },
 ];
@@ -301,7 +326,7 @@ export const ROLE_DISPLAY_LABELS: Record<AdminRoleType, string> = {
   super_admin: 'Super Administrator / Platform Owner',
   club_admin: 'Club Administrator',
   content_editor: 'Content Editor',
-  custom: 'Custom Role',
+  custom: 'Specialized / Custom Role',
 };
 
 export interface AdminRoleProfile {
@@ -317,6 +342,7 @@ export interface AdminRoleProfile {
   invitedBy?: string;
   inviteId?: string;
   acceptedAt?: string;
+  lastLoginAt?: string;
   createdBy?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -395,7 +421,9 @@ export type ChangeRequestTargetType =
   | 'trophy'
   | 'squad'
   | 'news'
-  | 'media';
+  | 'media'
+  | 'calendar_event'
+  | 'season_archive';
 
 export interface ChangeRequestRecord {
   id: string;
@@ -406,7 +434,14 @@ export interface ChangeRequestRecord {
   summary: string;
   previousSnapshot?: string;
   proposedSnapshot?: string;
-  status: 'draft' | 'pending_review' | 'approved' | 'published' | 'rejected' | 'archived';
+  status:
+    | 'draft'
+    | 'pending_review'
+    | 'under_review'
+    | 'approved'
+    | 'published'
+    | 'rejected'
+    | 'archived';
   requestedByUid: string;
   requestedByEmail: string;
   reviewedByUid?: string;
@@ -422,6 +457,7 @@ export type HomepageSectionId =
   | 'trophies'
   | 'news'
   | 'matches'
+  | 'calendar'
   | 'spotlight'
   | 'history'
   | 'media'
@@ -469,6 +505,14 @@ export const DEFAULT_HOMEPAGE_SECTIONS: HomepageSectionConfig[] = [
     visible: true,
     customTitle: 'Fixtures & Results',
     customSubtitle: 'Verified match schedules and official full-time results across all competitions.',
+  },
+  {
+    id: 'calendar',
+    label: 'Official Club Calendar (EAT)',
+    visible: true,
+    customTitle: 'Official Club Calendar',
+    customSubtitle:
+      'Upcoming matches, training sessions, community activities, and official club dates in East Africa Time (EAT).',
   },
   {
     id: 'spotlight',
@@ -526,6 +570,73 @@ export interface AnnouncementBannerConfig {
 export interface ApprovalPoliciesConfig {
   requireApprovalForEditors: boolean;
   requireApprovalForHomepageDesign: boolean;
+  requireApprovalForFixtures?: boolean;
+  requireApprovalForPlayers?: boolean;
+  requireApprovalForTrophies?: boolean;
+  requireApprovalForHistory?: boolean;
+  requireApprovalForNews?: boolean;
+  requireApprovalForMedia?: boolean;
+  requireApprovalForCalendar?: boolean;
 }
 
+export interface CalendarSettingsConfig {
+  matchReminderMinutes: number;
+  trainingReminderMinutes: number;
+  meetingReminderMinutes: number;
+  tournamentReminderMinutes: number;
+  specialEventReminderMinutes: number;
+}
+
+export const DEFAULT_CALENDAR_SETTINGS: CalendarSettingsConfig = {
+  matchReminderMinutes: 180,
+  trainingReminderMinutes: 60,
+  meetingReminderMinutes: 120,
+  tournamentReminderMinutes: 1440,
+  specialEventReminderMinutes: 1440,
+};
+
 export type GalleryLayoutMode = 'grid-3' | 'grid-2' | 'editorial';
+
+export type ApprovalContentCategory =
+  | 'fixtures'
+  | 'players'
+  | 'trophies'
+  | 'history'
+  | 'news'
+  | 'media'
+  | 'calendar'
+  | 'homepage';
+
+export function requiresApprovalForCategory(
+  policies: ApprovalPoliciesConfig | undefined,
+  category: ApprovalContentCategory,
+  isSuperAdmin: boolean,
+  hasApproveChanges: boolean,
+): boolean {
+  if (isSuperAdmin) return false;
+  if (hasApproveChanges) return false;
+  const p = policies || {
+    requireApprovalForEditors: true,
+    requireApprovalForHomepageDesign: false,
+  };
+  switch (category) {
+    case 'homepage':
+      return Boolean(p.requireApprovalForHomepageDesign || p.requireApprovalForEditors);
+    case 'fixtures':
+      return p.requireApprovalForFixtures ?? p.requireApprovalForEditors;
+    case 'players':
+      return p.requireApprovalForPlayers ?? p.requireApprovalForEditors;
+    case 'trophies':
+      return p.requireApprovalForTrophies ?? p.requireApprovalForEditors;
+    case 'history':
+      return p.requireApprovalForHistory ?? p.requireApprovalForEditors;
+    case 'news':
+      return p.requireApprovalForNews ?? p.requireApprovalForEditors;
+    case 'media':
+      return p.requireApprovalForMedia ?? p.requireApprovalForEditors;
+    case 'calendar':
+      return p.requireApprovalForCalendar ?? p.requireApprovalForEditors;
+    default:
+      return p.requireApprovalForEditors;
+  }
+}

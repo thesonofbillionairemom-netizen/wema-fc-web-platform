@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Archive, CheckCircle2, RotateCcw, Users } from 'lucide-react';
 import {
+  CoachStaffRecord,
+  CoachTenureStatus,
   ConfirmationStatus,
   FormationCode,
   FORMATIONS,
@@ -13,17 +15,28 @@ import {
   PublicationStatus,
   SquadStatus,
 } from '@/src/types/club';
-import { saveLineupRecord, savePlayerRecord } from '@/src/services/contentService';
-import { MediaSelectField } from '@/src/components/admin/MediaSelectField';
+import { ApprovalPoliciesConfig, requiresApprovalForCategory } from '@/src/types/rbac';
+import {
+  saveCoachRecord,
+  saveLineupRecord,
+  savePlayerRecord,
+} from '@/src/services/contentService';
+import {
+  DirectImageUploadField,
+  MultiImageUploadGalleryField,
+} from '@/src/components/admin/ImageUploadField';
 import { LineupPitch } from '@/src/components/football/LineupPitch';
 
 interface SquadAndLineupsPanelProps {
   actorUid: string;
   actorEmail: string;
+  isSuperAdmin?: boolean;
   canPublish: boolean;
   canManagePlayers?: boolean;
   canManageLineups?: boolean;
+  approvalPolicies?: ApprovalPoliciesConfig;
   players: PlayerRecord[];
+  coaches?: CoachStaffRecord[];
   lineups: LineupRecord[];
   mediaList: MediaAsset[];
   onRefresh: () => Promise<void>;
@@ -51,15 +64,24 @@ function buildInitialSlots(formation: FormationCode): LineupSlot[] {
 export function SquadAndLineupsPanel({
   actorUid,
   actorEmail,
+  isSuperAdmin = false,
   canPublish,
   canManagePlayers = true,
   canManageLineups = true,
+  approvalPolicies,
   players,
+  coaches = [],
   lineups,
   mediaList,
   onRefresh,
 }: SquadAndLineupsPanelProps) {
-  const [subTab, setSubTab] = useState<'players' | 'lineups'>(
+  const canPublishPlayers = !requiresApprovalForCategory(
+    approvalPolicies,
+    'players',
+    isSuperAdmin,
+    canPublish,
+  );
+  const [subTab, setSubTab] = useState<'players' | 'coaches' | 'lineups'>(
     canManagePlayers ? 'players' : 'lineups',
   );
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -68,6 +90,9 @@ export function SquadAndLineupsPanel({
 
   // Player form state
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
+  const [editingPlayerReviewNotes, setEditingPlayerReviewNotes] = useState<string | undefined>(
+    undefined,
+  );
   const [fullName, setFullName] = useState('');
   const [position, setPosition] = useState<PlayerPosition>('Midfielder');
   const [squadNumber, setSquadNumber] = useState('');
@@ -84,7 +109,24 @@ export function SquadAndLineupsPanel({
   const [playerMediaId, setPlayerMediaId] = useState('');
   const [playerConf, setPlayerConf] = useState<ConfirmationStatus>('verified');
   const [playerPubStatus, setPlayerPubStatus] = useState<PublicationStatus>(
-    canPublish ? 'published' : 'pending_review',
+    canPublishPlayers ? 'published' : 'pending_review',
+  );
+
+  // Coach / Technical Staff state
+  const [editingCoachId, setEditingCoachId] = useState<string | null>(null);
+  const [editingCoachReviewNotes, setEditingCoachReviewNotes] = useState<string | undefined>(
+    undefined,
+  );
+  const [coachName, setCoachName] = useState('');
+  const [coachRoleTitle, setCoachRoleTitle] = useState('Head Coach');
+  const [coachSeasonYears, setCoachSeasonYears] = useState('2026');
+  const [coachTenure, setCoachTenure] = useState<CoachTenureStatus>('Current');
+  const [coachBio, setCoachBio] = useState('');
+  const [coachAchievements, setCoachAchievements] = useState('');
+  const [coachMediaId, setCoachMediaId] = useState('');
+  const [coachConf, setCoachConf] = useState<ConfirmationStatus>('verified');
+  const [coachStatus, setCoachStatus] = useState<PublicationStatus>(
+    canPublishPlayers ? 'published' : 'pending_review',
   );
 
   // Lineup form state
@@ -97,9 +139,19 @@ export function SquadAndLineupsPanel({
   const [lineupMatchDate, setLineupMatchDate] = useState('');
   const [lineupNotes, setLineupNotes] = useState('');
   const [slots, setSlots] = useState<LineupSlot[]>(() => buildInitialSlots('4-3-3'));
+  const [expandedSlotIdx, setExpandedSlotIdx] = useState<number | null>(null);
   const [lineupConf, setLineupConf] = useState<ConfirmationStatus>('verified');
   const [lineupPubStatus, setLineupPubStatus] = useState<PublicationStatus>(
     canPublish ? 'published' : 'pending_review',
+  );
+  const [coachMediaIds, setCoachMediaIds] = useState<string[]>(() =>
+    mediaList
+      .filter(
+        (m) =>
+          (m.category === 'Coaching staff' || m.category === 'Club management') &&
+          m.status !== 'archived',
+      )
+      .map((m) => m.id),
   );
 
   const mediaMap = useMemo(() => {
@@ -114,8 +166,21 @@ export function SquadAndLineupsPanel({
     return map;
   }, [players]);
 
+  const syncedCoachIds = useMemo(
+    () =>
+      mediaList
+        .filter(
+          (m) =>
+            (m.category === 'Coaching staff' || m.category === 'Club management') &&
+            m.status !== 'archived',
+        )
+        .map((m) => m.id),
+    [mediaList],
+  );
+
   const resetPlayerForm = () => {
     setEditingPlayerId(null);
+    setEditingPlayerReviewNotes(undefined);
     setFullName('');
     setPosition('Midfielder');
     setSquadNumber('');
@@ -131,11 +196,26 @@ export function SquadAndLineupsPanel({
     setCleanSheets('');
     setPlayerMediaId('');
     setPlayerConf('verified');
-    setPlayerPubStatus(canPublish ? 'published' : 'pending_review');
+    setPlayerPubStatus(canPublishPlayers ? 'published' : 'pending_review');
+  };
+
+  const resetCoachForm = () => {
+    setEditingCoachId(null);
+    setEditingCoachReviewNotes(undefined);
+    setCoachName('');
+    setCoachRoleTitle('Head Coach');
+    setCoachSeasonYears('2026');
+    setCoachTenure('Current');
+    setCoachBio('');
+    setCoachAchievements('');
+    setCoachMediaId('');
+    setCoachConf('verified');
+    setCoachStatus(canPublishPlayers ? 'published' : 'pending_review');
   };
 
   const handleEditPlayer = (p: PlayerRecord) => {
     setEditingPlayerId(p.id);
+    setEditingPlayerReviewNotes(p.reviewNotes);
     setFullName(p.fullName);
     setPosition(p.position);
     setSquadNumber(p.squadNumber !== undefined ? String(p.squadNumber) : '');
@@ -160,7 +240,7 @@ export function SquadAndLineupsPanel({
     setFeedback(null);
     setErrorMsg(null);
     try {
-      await savePlayerRecord(actorUid, actorEmail, canPublish, {
+      await savePlayerRecord(actorUid, actorEmail, canPublishPlayers, {
         id: editingPlayerId || undefined,
         fullName,
         position,
@@ -189,10 +269,38 @@ export function SquadAndLineupsPanel({
     }
   };
 
+  const handleSaveCoach = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      await saveCoachRecord(actorUid, actorEmail, canPublishPlayers, {
+        id: editingCoachId || undefined,
+        fullName: coachName,
+        roleTitle: coachRoleTitle,
+        seasonYears: coachSeasonYears,
+        tenureStatus: coachTenure,
+        biography: coachBio || undefined,
+        achievements: coachAchievements || undefined,
+        mediaId: coachMediaId || undefined,
+        confirmationStatus: coachConf,
+        status: coachStatus,
+      });
+      setFeedback(`Saved coach / technical staff profile "${coachName}".`);
+      resetCoachForm();
+      await onRefresh();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save coach profile.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleArchiveRestorePlayer = async (p: PlayerRecord, nextStatus: PublicationStatus) => {
     setSaving(true);
     try {
-      await savePlayerRecord(actorUid, actorEmail, canPublish, {
+      await savePlayerRecord(actorUid, actorEmail, canPublishPlayers, {
         ...p,
         status: nextStatus,
       });
@@ -276,17 +384,30 @@ export function SquadAndLineupsPanel({
       {/* Sub-navigation */}
       <div className="flex flex-wrap gap-2">
         {canManagePlayers && (
-          <button
-            type="button"
-            onClick={() => setSubTab('players')}
-            className={`min-h-[42px] rounded-lg px-4 py-2 font-sans text-sm font-semibold ${
-              subTab === 'players'
-                ? 'bg-[#0B162C] text-white'
-                : 'border border-slate-300 bg-white text-slate-700 hover:border-[#0B162C]'
-            }`}
-          >
-            Squad Directory ({players.length})
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => setSubTab('players')}
+              className={`min-h-[42px] rounded-lg px-4 py-2 font-sans text-sm font-semibold ${
+                subTab === 'players'
+                  ? 'bg-[#0B162C] text-white'
+                  : 'border border-slate-300 bg-white text-slate-700 hover:border-[#0B162C]'
+              }`}
+            >
+              Squad Directory ({players.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('coaches')}
+              className={`min-h-[42px] rounded-lg px-4 py-2 font-sans text-sm font-semibold ${
+                subTab === 'coaches'
+                  ? 'bg-[#0B162C] text-white'
+                  : 'border border-slate-300 bg-white text-slate-700 hover:border-[#0B162C]'
+              }`}
+            >
+              Coaches &amp; Technical Staff ({coaches.length})
+            </button>
+          </>
         )}
         {canManageLineups && (
           <button
@@ -344,6 +465,12 @@ export function SquadAndLineupsPanel({
                 </button>
               )}
             </div>
+
+            {editingPlayerReviewNotes && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 font-sans text-xs text-amber-950">
+                <strong>Reviewer Feedback:</strong> {editingPlayerReviewNotes}
+              </div>
+            )}
 
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="sm:col-span-2">
@@ -457,18 +584,27 @@ export function SquadAndLineupsPanel({
                 >
                   <option value="draft">Draft</option>
                   <option value="pending_review">Pending Review</option>
-                  {canPublish && <option value="published">Published</option>}
-                  {canPublish && <option value="archived">Archived</option>}
+                  {canPublishPlayers && <option value="published">Published</option>}
+                  {canPublishPlayers && <option value="archived">Archived</option>}
                 </select>
               </div>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <MediaSelectField
-                label="Player Portrait Photograph"
+              <DirectImageUploadField
+                label="Player Portrait Photograph (Current or Former Player)"
+                category="Players and team portraits"
+                targetFolder="players"
                 value={playerMediaId}
                 onChange={setPlayerMediaId}
                 mediaList={mediaList}
+                actorUid={actorUid}
+                actorEmail={actorEmail}
+                canPublish={canPublishPlayers}
+                onMediaLibraryUpdated={onRefresh}
+                defaultTitlePrefix={fullName || 'WEMA FC Player'}
+                assignedSection="Squad Directory & Player Card"
+                cropAspect="3:4"
               />
 
               <div>
@@ -476,7 +612,7 @@ export function SquadAndLineupsPanel({
                   Verification Status
                 </label>
                 <select
-                  disabled={!canPublish}
+                  disabled={!canPublishPlayers}
                   value={playerConf}
                   onChange={(e) => setPlayerConf(e.target.value as ConfirmationStatus)}
                   className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm disabled:bg-slate-100"
@@ -621,7 +757,7 @@ export function SquadAndLineupsPanel({
                         >
                           Edit
                         </button>
-                        {canPublish &&
+                        {canPublishPlayers &&
                           (p.status === 'archived' ? (
                             <button
                               type="button"
@@ -647,6 +783,262 @@ export function SquadAndLineupsPanel({
                 })}
               </div>
             )}
+          </div>
+        </div>
+      ) : subTab === 'coaches' ? (
+        <div className="space-y-8">
+          <form
+            onSubmit={handleSaveCoach}
+            className="space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+              <div>
+                <p className="font-sans text-xs font-semibold tracking-wider text-[#9A7220] uppercase">
+                  Technical Bench &amp; Club Leadership Registry
+                </p>
+                <h2 className="type-card-title mt-1 uppercase text-[#0B162C]">
+                  {editingCoachId ? `Edit Coach / Staff: ${coachName}` : 'Add Coach or Technical Staff'}
+                </h2>
+              </div>
+              {editingCoachId && (
+                <button
+                  type="button"
+                  onClick={resetCoachForm}
+                  className="font-sans text-xs font-semibold text-slate-600 underline"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+
+            {editingCoachReviewNotes && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 font-sans text-xs text-amber-950">
+                <strong>Reviewer Feedback:</strong> {editingCoachReviewNotes}
+              </div>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <label className="block font-sans text-xs font-semibold text-slate-700">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={coachName}
+                  onChange={(e) => setCoachName(e.target.value)}
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                />
+              </div>
+              <div>
+                <label className="block font-sans text-xs font-semibold text-slate-700">
+                  Role / Title *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={coachRoleTitle}
+                  onChange={(e) => setCoachRoleTitle(e.target.value)}
+                  placeholder="e.g. Head Coach, Team Manager"
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                />
+              </div>
+              <div>
+                <label className="block font-sans text-xs font-semibold text-slate-700">
+                  Season Years *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={coachSeasonYears}
+                  onChange={(e) => setCoachSeasonYears(e.target.value)}
+                  placeholder="e.g. 2024 – 2026"
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block font-sans text-xs font-semibold text-slate-700">
+                  Tenure Status
+                </label>
+                <select
+                  value={coachTenure}
+                  onChange={(e) => setCoachTenure(e.target.value as CoachTenureStatus)}
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
+                >
+                  <option value="Current">Current Technical Staff</option>
+                  <option value="Former">Former Coach / Technical Staff</option>
+                  <option value="Awaiting Confirmation">Awaiting Confirmation</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-sans text-xs font-semibold text-slate-700">
+                  Verification Status
+                </label>
+                <select
+                  disabled={!canPublishPlayers}
+                  value={coachConf}
+                  onChange={(e) => setCoachConf(e.target.value as ConfirmationStatus)}
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm disabled:bg-slate-100"
+                >
+                  <option value="verified">Verified</option>
+                  <option value="awaiting_confirmation">Awaiting Confirmation</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-sans text-xs font-semibold text-slate-700">
+                  Publication Status
+                </label>
+                <select
+                  value={coachStatus}
+                  onChange={(e) => setCoachStatus(e.target.value as PublicationStatus)}
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
+                >
+                  <option value="draft">Draft</option>
+                  <option value="pending_review">Pending Review</option>
+                  {canPublishPlayers && <option value="published">Published</option>}
+                  {canPublishPlayers && <option value="archived">Archived</option>}
+                </select>
+              </div>
+            </div>
+
+            <DirectImageUploadField
+              label="Coach / Technical Staff Portrait"
+              category="Coaching staff"
+              targetFolder="coaches"
+              value={coachMediaId}
+              onChange={setCoachMediaId}
+              mediaList={mediaList}
+              actorUid={actorUid}
+              actorEmail={actorEmail}
+              canPublish={canPublishPlayers}
+              onMediaLibraryUpdated={onRefresh}
+              defaultTitlePrefix={coachName || 'WEMA FC Coach'}
+              assignedSection="Coaches & Technical Staff"
+              cropAspect="3:4"
+            />
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block font-sans text-xs font-semibold text-slate-700">
+                  Coaching Biography
+                </label>
+                <textarea
+                  rows={3}
+                  value={coachBio}
+                  onChange={(e) => setCoachBio(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                />
+              </div>
+              <div>
+                <label className="block font-sans text-xs font-semibold text-slate-700">
+                  Notable Achievements
+                </label>
+                <textarea
+                  rows={3}
+                  value={coachAchievements}
+                  onChange={(e) => setCoachAchievements(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0B162C] px-5 py-2.5 font-sans text-sm font-semibold text-white hover:bg-[#132240]"
+            >
+              <CheckCircle2 className="h-4 w-4 text-[#C89B3C]" aria-hidden="true" />
+              <span>{editingCoachId ? 'Update Coach Profile' : 'Save Coach / Staff Profile'}</span>
+            </button>
+          </form>
+
+          {coaches.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-white p-6">
+              <h3 className="type-card-title uppercase text-[#0B162C]">
+                Recorded Coaches &amp; Technical Staff ({coaches.length})
+              </h3>
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                {coaches.map((c) => {
+                  const photo = c.mediaId ? mediaMap[c.mediaId] : undefined;
+                  return (
+                    <div
+                      key={c.id}
+                      className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        {photo?.url && (
+                          <img
+                            src={photo.url}
+                            alt={c.fullName}
+                            referrerPolicy="no-referrer"
+                            className="h-12 w-12 shrink-0 rounded-full object-cover object-top"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate font-sans text-sm font-semibold text-[#0B162C]">
+                            {c.fullName}
+                          </p>
+                          <p className="font-sans text-xs text-slate-600">
+                            {c.roleTitle} · {c.tenureStatus} ({c.seasonYears}) · {c.status}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCoachId(c.id);
+                          setEditingCoachReviewNotes(c.reviewNotes);
+                          setCoachName(c.fullName);
+                          setCoachRoleTitle(c.roleTitle);
+                          setCoachSeasonYears(c.seasonYears);
+                          setCoachTenure(c.tenureStatus);
+                          setCoachBio(c.biography || '');
+                          setCoachAchievements(c.achievements || '');
+                          setCoachMediaId(c.mediaId || '');
+                          setCoachConf(c.confirmationStatus);
+                          setCoachStatus(c.status);
+                        }}
+                        className="rounded-md border border-slate-300 bg-white px-3 py-1 font-sans text-xs font-semibold text-[#0B162C]"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Direct Coaches Multi-Photo Gallery */}
+          <div className="rounded-xl border border-slate-200 bg-white p-6">
+            <div className="border-b border-slate-200 pb-4">
+              <p className="font-sans text-xs font-semibold tracking-wider text-[#9A7220] uppercase">
+                Direct Coaching Gallery Upload
+              </p>
+              <h3 className="type-card-title mt-1 uppercase text-[#0B162C]">
+                Coaches &amp; Technical Staff Photographs
+              </h3>
+            </div>
+            <div className="mt-4">
+              <MultiImageUploadGalleryField
+                label="Coaches & Technical Staff Portraits"
+                category="Coaching staff"
+                targetFolder="coaches"
+                values={coachMediaIds.length > 0 ? coachMediaIds : syncedCoachIds}
+                onChange={setCoachMediaIds}
+                mediaList={mediaList}
+                actorUid={actorUid}
+                actorEmail={actorEmail}
+                canPublish={canPublishPlayers}
+                onMediaLibraryUpdated={onRefresh}
+                assignedSection="Coaching & Management Page"
+                maxItems={16}
+                helperText="Upload portraits of head coaches, assistant coaches, and technical staff directly to Firebase Storage (coaches/)."
+              />
+            </div>
           </div>
         </div>
       ) : (
@@ -771,52 +1163,86 @@ export function SquadAndLineupsPanel({
               {slots.map((slot, idx) => (
                 <div
                   key={slot.slotKey}
-                  className="grid grid-cols-12 items-center gap-2 rounded-lg border border-slate-200 bg-[#F8FAFC] p-2"
+                  className="space-y-2 rounded-lg border border-slate-200 bg-[#F8FAFC] p-2.5"
                 >
-                  <span className="col-span-2 font-display text-sm font-bold text-[#9A7220]">
-                    {slot.roleLabel}
-                  </span>
-                  <select
-                    value={slot.playerId || ''}
-                    onChange={(e) => {
-                      const p = players.find((item) => item.id === e.target.value);
-                      updateSlotField(idx, {
-                        playerId: p?.id || undefined,
-                        playerName: p ? p.fullName : slot.playerName,
-                        shirtNumber: p?.squadNumber ?? slot.shirtNumber,
-                        mediaId: p?.mediaId ?? slot.mediaId,
-                      });
-                    }}
-                    className="col-span-4 min-h-[38px] rounded border border-slate-300 bg-white px-2 font-sans text-xs"
-                  >
-                    <option value="">Select Squad Player...</option>
-                    {players.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.squadNumber ? `#${p.squadNumber} ` : ''}
-                        {p.fullName}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={slot.playerName || ''}
-                    onChange={(e) => updateSlotField(idx, { playerName: e.target.value })}
-                    placeholder="Or verified name"
-                    className="col-span-4 min-h-[38px] rounded border border-slate-300 bg-white px-2 font-sans text-xs"
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    max={99}
-                    value={slot.shirtNumber ?? ''}
-                    onChange={(e) =>
-                      updateSlotField(idx, {
-                        shirtNumber: e.target.value ? Number(e.target.value) : undefined,
-                      })
-                    }
-                    placeholder="#"
-                    className="col-span-2 min-h-[38px] rounded border border-slate-300 bg-white px-2 font-sans text-xs"
-                  />
+                  <div className="grid grid-cols-12 items-center gap-2">
+                    <span className="col-span-2 font-display text-sm font-bold text-[#9A7220]">
+                      {slot.roleLabel}
+                    </span>
+                    <select
+                      value={slot.playerId || ''}
+                      onChange={(e) => {
+                        const p = players.find((item) => item.id === e.target.value);
+                        updateSlotField(idx, {
+                          playerId: p?.id || undefined,
+                          playerName: p ? p.fullName : slot.playerName,
+                          shirtNumber: p?.squadNumber ?? slot.shirtNumber,
+                          mediaId: p?.mediaId ?? slot.mediaId,
+                        });
+                      }}
+                      className="col-span-4 min-h-[38px] rounded border border-slate-300 bg-white px-2 font-sans text-xs"
+                    >
+                      <option value="">Select Squad Player...</option>
+                      {players.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.squadNumber ? `#${p.squadNumber} ` : ''}
+                          {p.fullName}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={slot.playerName || ''}
+                      onChange={(e) => updateSlotField(idx, { playerName: e.target.value })}
+                      placeholder="Or verified name"
+                      className="col-span-3 min-h-[38px] rounded border border-slate-300 bg-white px-2 font-sans text-xs"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      value={slot.shirtNumber ?? ''}
+                      onChange={(e) =>
+                        updateSlotField(idx, {
+                          shirtNumber: e.target.value ? Number(e.target.value) : undefined,
+                        })
+                      }
+                      placeholder="#"
+                      className="col-span-1 min-h-[38px] rounded border border-slate-300 bg-white px-1.5 font-sans text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedSlotIdx((cur) => (cur === idx ? null : idx))
+                      }
+                      className="col-span-2 min-h-[38px] rounded border border-slate-300 bg-white px-2 font-sans text-[11px] font-semibold text-[#0B162C] hover:border-[#0B162C]"
+                    >
+                      {slot.mediaId ? 'Photo ✓' : '+ Photo'}
+                    </button>
+                  </div>
+
+                  {expandedSlotIdx === idx && (
+                    <div className="border-t border-slate-200 pt-2">
+                      <DirectImageUploadField
+                        label={`${slot.roleLabel} Portrait`}
+                        category="Players and team portraits"
+                        targetFolder="players"
+                        value={slot.mediaId || ''}
+                        onChange={(mediaId) =>
+                          updateSlotField(idx, { mediaId: mediaId || undefined })
+                        }
+                        mediaList={mediaList}
+                        actorUid={actorUid}
+                        actorEmail={actorEmail}
+                        canPublish={canPublish}
+                        onMediaLibraryUpdated={onRefresh}
+                        defaultTitlePrefix={slot.playerName || slot.roleLabel}
+                        assignedSection="Tactical Lineup Portrait"
+                        cropAspect="3:4"
+                        compact
+                      />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

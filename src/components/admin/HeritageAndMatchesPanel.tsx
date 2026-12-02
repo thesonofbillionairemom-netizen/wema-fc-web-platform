@@ -1,25 +1,34 @@
 import { useState } from 'react';
 import { Calendar, CheckCircle2, History, Newspaper, Sparkles, Star } from 'lucide-react';
 import {
+  CalendarEventRecord,
   ConfirmationStatus,
   FixtureRecord,
   HallOfFameEntry,
   HistoryMilestoneRecord,
   LineupRecord,
   MatchStatus,
+  MatchType,
   MediaAsset,
   NewsArticleRecord,
   NewsCategory,
   PublicationStatus,
+  SeasonArchiveRecord,
 } from '@/src/types/club';
+import { ApprovalPoliciesConfig, requiresApprovalForCategory } from '@/src/types/rbac';
 import {
   saveFixtureRecord,
   saveHallOfFameEntry,
   saveHistoryMilestone,
   saveNewsArticle,
+  saveSeasonArchiveRecord,
   seedFounding2010Milestone,
 } from '@/src/services/contentService';
-import { MediaSelectField } from '@/src/components/admin/MediaSelectField';
+import { syncFixtureToCalendarEvent } from '@/src/services/calendarService';
+import {
+  DirectImageUploadField,
+  MultiImageUploadGalleryField,
+} from '@/src/components/admin/ImageUploadField';
 import {
   CLUB_TIMEZONE_LABEL,
   combineMatchDateForAdmin,
@@ -31,13 +40,18 @@ import {
 interface HeritageAndMatchesPanelProps {
   actorUid: string;
   actorEmail: string;
+  actorRole?: string;
+  isSuperAdmin?: boolean;
   canPublish: boolean;
   canEditHistory?: boolean;
   canManageLegends?: boolean;
   canManageFixtures?: boolean;
   canPublishNews?: boolean;
   canManagePages?: boolean;
+  approvalPolicies?: ApprovalPoliciesConfig;
   history: HistoryMilestoneRecord[];
+  seasonArchives?: SeasonArchiveRecord[];
+  calendarEvents?: CalendarEventRecord[];
   hallOfFame: HallOfFameEntry[];
   fixtures: FixtureRecord[];
   lineups: LineupRecord[];
@@ -49,13 +63,18 @@ interface HeritageAndMatchesPanelProps {
 export function HeritageAndMatchesPanel({
   actorUid,
   actorEmail,
+  actorRole = 'editor',
+  isSuperAdmin = false,
   canPublish,
   canEditHistory = true,
   canManageLegends = true,
   canManageFixtures = true,
   canPublishNews = false,
   canManagePages = true,
+  approvalPolicies,
   history,
+  seasonArchives = [],
+  calendarEvents = [],
   hallOfFame,
   fixtures,
   lineups,
@@ -63,8 +82,22 @@ export function HeritageAndMatchesPanel({
   mediaList,
   onRefresh,
 }: HeritageAndMatchesPanelProps) {
+  const canPublishHistory = !requiresApprovalForCategory(
+    approvalPolicies,
+    'history',
+    isSuperAdmin,
+    canPublish,
+  );
+  const canPublishFixtures = !requiresApprovalForCategory(
+    approvalPolicies,
+    'fixtures',
+    isSuperAdmin,
+    canPublish,
+  );
   const canAccessNews = canPublish || canPublishNews || canManagePages;
-  const canPublishNewsLive = canPublish || canPublishNews;
+  const canPublishNewsLive =
+    (canPublish || canPublishNews) &&
+    !requiresApprovalForCategory(approvalPolicies, 'news', isSuperAdmin, canPublish || canPublishNews);
   const firstPermittedSection: 'history' | 'legends' | 'fixtures' | 'news' = canEditHistory
     ? 'history'
     : canManageLegends
@@ -81,6 +114,7 @@ export function HeritageAndMatchesPanel({
 
   // History State
   const [editHistId, setEditHistId] = useState<string | null>(null);
+  const [editHistNotes, setEditHistNotes] = useState<string | undefined>(undefined);
   const [histYear, setHistYear] = useState('2010');
   const [histDateLabel, setHistDateLabel] = useState('');
   const [histTitle, setHistTitle] = useState('');
@@ -89,7 +123,29 @@ export function HeritageAndMatchesPanel({
   const [histMediaId, setHistMediaId] = useState('');
   const [histConf, setHistConf] = useState<ConfirmationStatus>('verified');
   const [histStatus, setHistStatus] = useState<PublicationStatus>(
-    canPublish ? 'published' : 'pending_review',
+    canPublishHistory ? 'published' : 'pending_review',
+  );
+
+  // Season Archive (2010+) State
+  const [editSeasonId, setEditSeasonId] = useState<string | null>(null);
+  const [seasonArchiveYear, setSeasonArchiveYear] = useState('2026');
+  const [seasonHeadCoach, setSeasonHeadCoach] = useState('');
+  const [seasonCaptain, setSeasonCaptain] = useState('');
+  const [seasonCompetitions, setSeasonCompetitions] = useState('');
+  const [seasonStanding, setSeasonStanding] = useState('');
+  const [seasonPlayed, setSeasonPlayed] = useState('');
+  const [seasonWins, setSeasonWins] = useState('');
+  const [seasonDraws, setSeasonDraws] = useState('');
+  const [seasonLosses, setSeasonLosses] = useState('');
+  const [seasonGF, setSeasonGF] = useState('');
+  const [seasonGA, setSeasonGA] = useState('');
+  const [seasonHighlights, setSeasonHighlights] = useState('');
+  const [seasonNotablePlayers, setSeasonNotablePlayers] = useState('');
+  const [seasonMediaId, setSeasonMediaId] = useState('');
+  const [seasonGalleryIds, setSeasonGalleryIds] = useState<string[]>([]);
+  const [seasonConf, setSeasonConf] = useState<ConfirmationStatus>('verified');
+  const [seasonStatus, setSeasonStatus] = useState<PublicationStatus>(
+    canPublishHistory ? 'published' : 'pending_review',
   );
 
   // Hall of Fame State
@@ -101,6 +157,7 @@ export function HeritageAndMatchesPanel({
   const [legendContrib, setLegendContrib] = useState('');
   const [legendBio, setLegendBio] = useState('');
   const [legendMediaId, setLegendMediaId] = useState('');
+  const [legendGalleryMediaIds, setLegendGalleryMediaIds] = useState<string[]>([]);
   const [legendConf, setLegendConf] = useState<ConfirmationStatus>('verified');
   const [legendStatus, setLegendStatus] = useState<PublicationStatus>(
     canPublish ? 'published' : 'pending_review',
@@ -108,6 +165,7 @@ export function HeritageAndMatchesPanel({
 
   // Fixture State
   const [editFixId, setEditFixId] = useState<string | null>(null);
+  const [editFixNotes, setEditFixNotes] = useState<string | undefined>(undefined);
   const [fixComp, setFixComp] = useState('');
   const [fixOpp, setFixOpp] = useState('');
   const [fixVenue, setFixVenue] = useState('Benane Grounds');
@@ -115,18 +173,24 @@ export function HeritageAndMatchesPanel({
   const [fixDate, setFixDate] = useState('');
   const [fixTime, setFixTime] = useState('');
   const [fixSeason, setFixSeason] = useState('2026');
+  const [fixMatchType, setFixMatchType] = useState<MatchType>('League');
   const [fixState, setFixState] = useState<MatchStatus>('scheduled');
   const [fixWemaScore, setFixWemaScore] = useState('');
   const [fixOppScore, setFixOppScore] = useState('');
+  const [fixMotm, setFixMotm] = useState('');
   const [fixReport, setFixReport] = useState('');
   const [fixMediaId, setFixMediaId] = useState('');
+  const [fixGalleryMediaIds, setFixGalleryMediaIds] = useState<string[]>([]);
   const [fixLineupId, setFixLineupId] = useState('');
+  const [fixLinkedCalId, setFixLinkedCalId] = useState('');
+  const [syncToCalendar, setSyncToCalendar] = useState(true);
   const [fixStatus, setFixStatus] = useState<PublicationStatus>(
-    canPublish ? 'published' : 'pending_review',
+    canPublishFixtures ? 'published' : 'pending_review',
   );
 
   // News State
   const [editNewsId, setEditNewsId] = useState<string | null>(null);
+  const [editNewsNotes, setEditNewsNotes] = useState<string | undefined>(undefined);
   const [newsTitle, setNewsTitle] = useState('');
   const [newsCategory, setNewsCategory] = useState<NewsCategory>('Announcement');
   const [newsExcerpt, setNewsExcerpt] = useState('');
@@ -144,7 +208,7 @@ export function HeritageAndMatchesPanel({
     setFeedback(null);
     setErrorMsg(null);
     try {
-      await saveHistoryMilestone(actorUid, actorEmail, canPublish, {
+      await saveHistoryMilestone(actorUid, actorEmail, canPublishHistory, {
         id: editHistId || undefined,
         year: histYear,
         dateLabel: histDateLabel,
@@ -157,6 +221,7 @@ export function HeritageAndMatchesPanel({
       });
       setFeedback(`Saved history milestone "${histYear} · ${histTitle}".`);
       setEditHistId(null);
+      setEditHistNotes(undefined);
       setHistTitle('');
       setHistDateLabel('');
       setHistStory('');
@@ -165,6 +230,61 @@ export function HeritageAndMatchesPanel({
       await onRefresh();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to save history milestone.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveSeasonArchive = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numericYear = Number.parseInt(seasonArchiveYear.slice(0, 4), 10);
+    if (!Number.isFinite(numericYear) || numericYear < 2010) {
+      setErrorMsg('WEMA FC was founded in 2010. Season year must be 2010 or later.');
+      return;
+    }
+    setSaving(true);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      await saveSeasonArchiveRecord(actorUid, actorEmail, canPublishHistory, {
+        id: editSeasonId || undefined,
+        seasonYear: seasonArchiveYear,
+        headCoach: seasonHeadCoach || undefined,
+        captain: seasonCaptain || undefined,
+        competitionsSummary: seasonCompetitions || undefined,
+        finalStanding: seasonStanding || undefined,
+        matchesPlayed: seasonPlayed !== '' ? Number(seasonPlayed) : undefined,
+        wins: seasonWins !== '' ? Number(seasonWins) : undefined,
+        draws: seasonDraws !== '' ? Number(seasonDraws) : undefined,
+        losses: seasonLosses !== '' ? Number(seasonLosses) : undefined,
+        goalsFor: seasonGF !== '' ? Number(seasonGF) : undefined,
+        goalsAgainst: seasonGA !== '' ? Number(seasonGA) : undefined,
+        highlightsSummary: seasonHighlights,
+        notablePlayers: seasonNotablePlayers || undefined,
+        mediaId: seasonMediaId || undefined,
+        galleryMediaIds: seasonGalleryIds,
+        confirmationStatus: seasonConf,
+        status: seasonStatus,
+      });
+      setFeedback(`Saved ${seasonArchiveYear} season archive record.`);
+      setEditSeasonId(null);
+      setSeasonHeadCoach('');
+      setSeasonCaptain('');
+      setSeasonCompetitions('');
+      setSeasonStanding('');
+      setSeasonPlayed('');
+      setSeasonWins('');
+      setSeasonDraws('');
+      setSeasonLosses('');
+      setSeasonGF('');
+      setSeasonGA('');
+      setSeasonHighlights('');
+      setSeasonNotablePlayers('');
+      setSeasonMediaId('');
+      setSeasonGalleryIds([]);
+      await onRefresh();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save season archive.');
     } finally {
       setSaving(false);
     }
@@ -185,6 +305,7 @@ export function HeritageAndMatchesPanel({
         contributions: legendContrib || undefined,
         biography: legendBio || undefined,
         mediaId: legendMediaId || undefined,
+        galleryMediaIds: legendGalleryMediaIds,
         confirmationStatus: legendConf,
         status: legendStatus,
       });
@@ -197,6 +318,7 @@ export function HeritageAndMatchesPanel({
       setLegendContrib('');
       setLegendBio('');
       setLegendMediaId('');
+      setLegendGalleryMediaIds([]);
       await onRefresh();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to save Hall of Fame entry.');
@@ -212,7 +334,7 @@ export function HeritageAndMatchesPanel({
     setErrorMsg(null);
     try {
       const combinedMatchDate = combineMatchDateForAdmin(fixDate, fixTime);
-      await saveFixtureRecord(actorUid, actorEmail, canPublish, {
+      const fixturePayload = {
         id: editFixId || undefined,
         competitionName: fixComp,
         opponent: fixOpp,
@@ -220,25 +342,70 @@ export function HeritageAndMatchesPanel({
         isHome: fixHome,
         matchDate: combinedMatchDate,
         seasonYear: fixSeason || undefined,
+        matchType: fixMatchType,
         matchState: fixState,
         wemaScore: fixWemaScore !== '' ? Number(fixWemaScore) : undefined,
         opponentScore: fixOppScore !== '' ? Number(fixOppScore) : undefined,
+        manOfTheMatch: fixMotm || undefined,
         matchReport: fixReport || undefined,
         mediaId: fixMediaId || undefined,
+        galleryMediaIds: fixGalleryMediaIds,
         lineupId: fixLineupId || undefined,
+        linkedCalendarEventId: fixLinkedCalId || undefined,
         status: fixStatus,
-      });
-      setFeedback(`Saved match record WEMA FC vs ${fixOpp}.`);
+      };
+      const savedFixtureId = await saveFixtureRecord(
+        actorUid,
+        actorEmail,
+        canPublishFixtures,
+        fixturePayload,
+      );
+
+      let syncedNote = '';
+      if (syncToCalendar) {
+        const canPublishCal = !requiresApprovalForCategory(
+          approvalPolicies,
+          'calendar',
+          isSuperAdmin,
+          canPublish,
+        );
+        const syncedEventId = await syncFixtureToCalendarEvent({
+          actorUid,
+          actorEmail,
+          actorRole,
+          canPublish: canPublishCal,
+          fixture: {
+            ...fixturePayload,
+            id: savedFixtureId,
+          },
+          existingEvents: calendarEvents,
+        });
+        if (syncedEventId && syncedEventId !== fixLinkedCalId) {
+          await saveFixtureRecord(actorUid, actorEmail, canPublishFixtures, {
+            ...fixturePayload,
+            id: savedFixtureId,
+            linkedCalendarEventId: syncedEventId,
+          });
+        }
+        syncedNote = ' & synced to Official Club Calendar (EAT)';
+      }
+
+      setFeedback(`Saved match record WEMA FC vs ${fixOpp}${syncedNote}.`);
       setEditFixId(null);
+      setEditFixNotes(undefined);
       setFixComp('');
       setFixOpp('');
       setFixDate('');
       setFixTime('');
+      setFixMatchType('League');
       setFixWemaScore('');
       setFixOppScore('');
+      setFixMotm('');
       setFixReport('');
       setFixMediaId('');
+      setFixGalleryMediaIds([]);
       setFixLineupId('');
+      setFixLinkedCalId('');
       await onRefresh();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to save fixture.');
@@ -266,6 +433,7 @@ export function HeritageAndMatchesPanel({
       });
       setFeedback(`Saved news article "${newsTitle}".`);
       setEditNewsId(null);
+      setEditNewsNotes(undefined);
       setNewsTitle('');
       setNewsExcerpt('');
       setNewsBody('');
@@ -360,6 +528,12 @@ export function HeritageAndMatchesPanel({
             )}
           </div>
 
+          {editHistNotes && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 font-sans text-xs text-amber-950">
+              <strong>Reviewer Feedback:</strong> {editHistNotes}
+            </div>
+          )}
+
           <form onSubmit={handleSaveHistory} className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-3">
               <div>
@@ -402,18 +576,28 @@ export function HeritageAndMatchesPanel({
             </div>
 
             <div className="grid gap-4 sm:grid-cols-3">
-              <MediaSelectField
-                label="Historical Photograph"
-                value={histMediaId}
-                onChange={setHistMediaId}
-                mediaList={mediaList}
-              />
+              <div className="sm:col-span-3">
+                <DirectImageUploadField
+                  label="Historical Milestone Photograph"
+                  category="Historical photographs"
+                  targetFolder="history"
+                  value={histMediaId}
+                  onChange={setHistMediaId}
+                  mediaList={mediaList}
+                  actorUid={actorUid}
+                  actorEmail={actorEmail}
+                  canPublish={canPublishHistory}
+                  onMediaLibraryUpdated={onRefresh}
+                  defaultTitlePrefix={histTitle || `WEMA FC ${histYear}`}
+                  assignedSection="History Timeline"
+                />
+              </div>
               <div>
                 <label className="block font-sans text-xs font-semibold text-slate-700">
                   Confirmation
                 </label>
                 <select
-                  disabled={!canPublish}
+                  disabled={!canPublishHistory}
                   value={histConf}
                   onChange={(e) => setHistConf(e.target.value as ConfirmationStatus)}
                   className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
@@ -433,8 +617,8 @@ export function HeritageAndMatchesPanel({
                 >
                   <option value="draft">Draft</option>
                   <option value="pending_review">Pending Review</option>
-                  {canPublish && <option value="published">Published</option>}
-                  {canPublish && <option value="archived">Archived</option>}
+                  {canPublishHistory && <option value="published">Published</option>}
+                  {canPublishHistory && <option value="archived">Archived</option>}
                 </select>
               </div>
             </div>
@@ -478,6 +662,7 @@ export function HeritageAndMatchesPanel({
                   type="button"
                   onClick={() => {
                     setEditHistId(m.id);
+                    setEditHistNotes(m.reviewNotes);
                     setHistYear(m.year);
                     setHistDateLabel(m.dateLabel);
                     setHistTitle(m.title);
@@ -493,6 +678,312 @@ export function HeritageAndMatchesPanel({
                 </button>
               </div>
             ))}
+          </div>
+
+          {/* 2010+ Season Archives Section */}
+          <div className="space-y-5 border-t-2 border-slate-200 pt-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-sans text-xs font-semibold tracking-wider text-[#9A7220] uppercase">
+                  Permanent Season-by-Season Record (2010 Onwards)
+                </p>
+                <h3 className="type-card-title uppercase text-[#0B162C]">
+                  Season Archives ({seasonArchives.length})
+                </h3>
+              </div>
+              {editSeasonId && (
+                <button
+                  type="button"
+                  onClick={() => setEditSeasonId(null)}
+                  className="font-sans text-xs font-semibold text-slate-600 underline"
+                >
+                  Cancel Season Edit
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={handleSaveSeasonArchive} className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div>
+                  <label className="block font-sans text-xs font-semibold text-slate-700">
+                    Season Year (2010+) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={seasonArchiveYear}
+                    onChange={(e) => setSeasonArchiveYear(e.target.value)}
+                    placeholder="e.g. 2010 or 2026"
+                    className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-sans text-xs font-semibold text-slate-700">
+                    Head Coach
+                  </label>
+                  <input
+                    type="text"
+                    value={seasonHeadCoach}
+                    onChange={(e) => setSeasonHeadCoach(e.target.value)}
+                    className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-sans text-xs font-semibold text-slate-700">
+                    Club Captain
+                  </label>
+                  <input
+                    type="text"
+                    value={seasonCaptain}
+                    onChange={(e) => setSeasonCaptain(e.target.value)}
+                    className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-sans text-xs font-semibold text-slate-700">
+                    Competitions Entered
+                  </label>
+                  <input
+                    type="text"
+                    value={seasonCompetitions}
+                    onChange={(e) => setSeasonCompetitions(e.target.value)}
+                    placeholder="e.g. Garissa County League, Regional Cup"
+                    className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-sans text-xs font-semibold text-slate-700">
+                    Final Standing / Honour
+                  </label>
+                  <input
+                    type="text"
+                    value={seasonStanding}
+                    onChange={(e) => setSeasonStanding(e.target.value)}
+                    placeholder="e.g. Champions / Runners-Up"
+                    className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-[#F8FAFC] p-3 sm:grid-cols-6">
+                <div>
+                  <label className="block font-sans text-[11px] font-semibold text-slate-700">
+                    Played
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={seasonPlayed}
+                    onChange={(e) => setSeasonPlayed(e.target.value)}
+                    className="mt-1 min-h-[38px] w-full rounded border border-slate-300 bg-white px-2 font-sans text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block font-sans text-[11px] font-semibold text-slate-700">
+                    Wins
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={seasonWins}
+                    onChange={(e) => setSeasonWins(e.target.value)}
+                    className="mt-1 min-h-[38px] w-full rounded border border-slate-300 bg-white px-2 font-sans text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block font-sans text-[11px] font-semibold text-slate-700">
+                    Draws
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={seasonDraws}
+                    onChange={(e) => setSeasonDraws(e.target.value)}
+                    className="mt-1 min-h-[38px] w-full rounded border border-slate-300 bg-white px-2 font-sans text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block font-sans text-[11px] font-semibold text-slate-700">
+                    Losses
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={seasonLosses}
+                    onChange={(e) => setSeasonLosses(e.target.value)}
+                    className="mt-1 min-h-[38px] w-full rounded border border-slate-300 bg-white px-2 font-sans text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block font-sans text-[11px] font-semibold text-slate-700">
+                    Goals For
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={seasonGF}
+                    onChange={(e) => setSeasonGF(e.target.value)}
+                    className="mt-1 min-h-[38px] w-full rounded border border-slate-300 bg-white px-2 font-sans text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block font-sans text-[11px] font-semibold text-slate-700">
+                    Goals Against
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={seasonGA}
+                    onChange={(e) => setSeasonGA(e.target.value)}
+                    className="mt-1 min-h-[38px] w-full rounded border border-slate-300 bg-white px-2 font-sans text-xs"
+                  />
+                </div>
+              </div>
+
+              <DirectImageUploadField
+                label="Season Cover Photograph"
+                category="Historical photographs"
+                targetFolder="history"
+                value={seasonMediaId}
+                onChange={setSeasonMediaId}
+                mediaList={mediaList}
+                actorUid={actorUid}
+                actorEmail={actorEmail}
+                canPublish={canPublishHistory}
+                onMediaLibraryUpdated={onRefresh}
+                defaultTitlePrefix={`WEMA FC Season ${seasonArchiveYear}`}
+                assignedSection="Season Archive"
+              />
+
+              <MultiImageUploadGalleryField
+                label="Season Archive Photo Gallery"
+                category="Historical photographs"
+                targetFolder="history"
+                values={seasonGalleryIds}
+                onChange={setSeasonGalleryIds}
+                mediaList={mediaList}
+                actorUid={actorUid}
+                actorEmail={actorEmail}
+                canPublish={canPublishHistory}
+                onMediaLibraryUpdated={onRefresh}
+                defaultTitlePrefix={`WEMA FC Season ${seasonArchiveYear}`}
+                assignedSection="Season Archive Gallery"
+                maxItems={12}
+              />
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block font-sans text-xs font-semibold text-slate-700">
+                    Season Highlights &amp; Summary *
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={seasonHighlights}
+                    onChange={(e) => setSeasonHighlights(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-sans text-xs font-semibold text-slate-700">
+                    Notable Squad Players
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={seasonNotablePlayers}
+                    onChange={(e) => setSeasonNotablePlayers(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block font-sans text-xs font-semibold text-slate-700">
+                    Verification Status
+                  </label>
+                  <select
+                    disabled={!canPublishHistory}
+                    value={seasonConf}
+                    onChange={(e) => setSeasonConf(e.target.value as ConfirmationStatus)}
+                    className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
+                  >
+                    <option value="verified">Verified</option>
+                    <option value="awaiting_confirmation">Awaiting Confirmation</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-sans text-xs font-semibold text-slate-700">
+                    Publication Status
+                  </label>
+                  <select
+                    value={seasonStatus}
+                    onChange={(e) => setSeasonStatus(e.target.value as PublicationStatus)}
+                    className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
+                  >
+                    <option value="draft">Draft</option>
+                    <option value="pending_review">Pending Review</option>
+                    {canPublishHistory && <option value="published">Published</option>}
+                    {canPublishHistory && <option value="archived">Archived</option>}
+                  </select>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#0B162C] px-5 py-2 font-sans text-sm font-semibold text-white"
+              >
+                <CheckCircle2 className="h-4 w-4 text-[#C89B3C]" />
+                <span>{editSeasonId ? 'Update Season Archive' : 'Save Season Archive'}</span>
+              </button>
+            </form>
+
+            {seasonArchives.length > 0 && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {seasonArchives.map((sa) => (
+                  <div
+                    key={sa.id}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-[#F8FAFC] p-3"
+                  >
+                    <div>
+                      <p className="font-sans text-xs font-semibold text-[#9A7220]">
+                        Season {sa.seasonYear} · {sa.status}
+                      </p>
+                      <p className="font-sans text-sm font-semibold text-[#0B162C]">
+                        {sa.finalStanding || sa.competitionsSummary || 'Verified Season Archive'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditSeasonId(sa.id);
+                        setSeasonArchiveYear(sa.seasonYear);
+                        setSeasonHeadCoach(sa.headCoach || '');
+                        setSeasonCaptain(sa.captain || '');
+                        setSeasonCompetitions(sa.competitionsSummary || '');
+                        setSeasonStanding(sa.finalStanding || '');
+                        setSeasonPlayed(sa.matchesPlayed !== undefined ? String(sa.matchesPlayed) : '');
+                        setSeasonWins(sa.wins !== undefined ? String(sa.wins) : '');
+                        setSeasonDraws(sa.draws !== undefined ? String(sa.draws) : '');
+                        setSeasonLosses(sa.losses !== undefined ? String(sa.losses) : '');
+                        setSeasonGF(sa.goalsFor !== undefined ? String(sa.goalsFor) : '');
+                        setSeasonGA(sa.goalsAgainst !== undefined ? String(sa.goalsAgainst) : '');
+                        setSeasonHighlights(sa.highlightsSummary);
+                        setSeasonNotablePlayers(sa.notablePlayers || '');
+                        setSeasonMediaId(sa.mediaId || '');
+                        setSeasonGalleryIds(sa.galleryMediaIds || []);
+                        setSeasonConf(sa.confirmationStatus);
+                        setSeasonStatus(sa.status);
+                      }}
+                      className="rounded-md border border-slate-300 bg-white px-3 py-1 font-sans text-xs font-semibold text-[#0B162C]"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -545,13 +1036,41 @@ export function HeritageAndMatchesPanel({
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <MediaSelectField
-                label="Individual Portrait"
-                value={legendMediaId}
-                onChange={setLegendMediaId}
-                mediaList={mediaList}
-              />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <DirectImageUploadField
+                  label="Individual Portrait (Former Player / Club Legend / Coach)"
+                  category="Players and team portraits"
+                  targetFolder="players"
+                  value={legendMediaId}
+                  onChange={setLegendMediaId}
+                  mediaList={mediaList}
+                  actorUid={actorUid}
+                  actorEmail={actorEmail}
+                  canPublish={canPublish}
+                  onMediaLibraryUpdated={onRefresh}
+                  defaultTitlePrefix={legendName || 'WEMA FC Legend'}
+                  assignedSection="Hall of Fame Portrait"
+                  cropAspect="3:4"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <MultiImageUploadGalleryField
+                  label="Additional Career & Historical Photographs"
+                  category="Historical photographs"
+                  targetFolder="history"
+                  values={legendGalleryMediaIds}
+                  onChange={setLegendGalleryMediaIds}
+                  mediaList={mediaList}
+                  actorUid={actorUid}
+                  actorEmail={actorEmail}
+                  canPublish={canPublish}
+                  onMediaLibraryUpdated={onRefresh}
+                  defaultTitlePrefix={legendName || 'WEMA FC Legend'}
+                  assignedSection="Hall of Fame Gallery"
+                  maxItems={8}
+                />
+              </div>
               <div>
                 <label className="block font-sans text-xs font-semibold text-slate-700">
                   Confirmation Status
@@ -644,6 +1163,7 @@ export function HeritageAndMatchesPanel({
                       setLegendContrib(entry.contributions || '');
                       setLegendBio(entry.biography || '');
                       setLegendMediaId(entry.mediaId || '');
+                      setLegendGalleryMediaIds(entry.galleryMediaIds || []);
                       setLegendConf(entry.confirmationStatus);
                       setLegendStatus(entry.status);
                     }}
@@ -664,6 +1184,12 @@ export function HeritageAndMatchesPanel({
           <h2 className="type-card-title border-b border-slate-200 pb-4 uppercase text-[#0B162C]">
             Matches, Fixtures &amp; Results
           </h2>
+
+          {editFixNotes && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 font-sans text-xs text-amber-950">
+              <strong>Reviewer Feedback:</strong> {editFixNotes}
+            </div>
+          )}
 
           <form onSubmit={handleSaveFixture} className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-3">
@@ -734,6 +1260,22 @@ export function HeritageAndMatchesPanel({
 
               <div>
                 <label className="block font-sans text-xs font-semibold text-slate-700">
+                  Match Type
+                </label>
+                <select
+                  value={fixMatchType}
+                  onChange={(e) => setFixMatchType(e.target.value as MatchType)}
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
+                >
+                  <option value="League">League Match</option>
+                  <option value="Tournament">Tournament</option>
+                  <option value="Cup">Cup / Knockout</option>
+                  <option value="Friendly">Friendly Match</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-sans text-xs font-semibold text-slate-700">
                   Match State
                 </label>
                 <select
@@ -756,6 +1298,19 @@ export function HeritageAndMatchesPanel({
                   type="text"
                   value={fixSeason}
                   onChange={(e) => setFixSeason(e.target.value)}
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block font-sans text-xs font-semibold text-slate-700">
+                  Man of the Match (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={fixMotm}
+                  onChange={(e) => setFixMotm(e.target.value)}
+                  placeholder="Verified MOTM player name"
                   className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
                 />
               </div>
@@ -790,58 +1345,97 @@ export function HeritageAndMatchesPanel({
               </div>
             )}
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <MediaSelectField
-                label="Matchday Cover Photo"
+            <div className="space-y-4">
+              <DirectImageUploadField
+                label="Matchday Cover Photo / Highlights Thumbnail"
+                category="Matches and matchday photographs"
+                targetFolder="matches"
                 value={fixMediaId}
                 onChange={setFixMediaId}
                 mediaList={mediaList}
+                actorUid={actorUid}
+                actorEmail={actorEmail}
+                canPublish={canPublishFixtures}
+                onMediaLibraryUpdated={onRefresh}
+                defaultTitlePrefix={fixOpp ? `WEMA FC vs ${fixOpp}` : 'WEMA FC Match'}
+                assignedSection="Match Centre Cover & Thumbnail"
               />
 
-              <div>
-                <label className="block font-sans text-xs font-semibold text-slate-700">
-                  Linked Tactical Lineup
-                </label>
-                <select
-                  value={fixLineupId}
-                  onChange={(e) => setFixLineupId(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
-                >
-                  <option value="">No lineup linked</option>
-                  {lineups.map((lu) => (
-                    <option key={lu.id} value={lu.id}>
-                      {lu.title} ({lu.formation})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <MultiImageUploadGalleryField
+                label="Match Photos & Highlights Gallery"
+                category="Matches and matchday photographs"
+                targetFolder="matches"
+                values={fixGalleryMediaIds}
+                onChange={setFixGalleryMediaIds}
+                mediaList={mediaList}
+                actorUid={actorUid}
+                actorEmail={actorEmail}
+                canPublish={canPublishFixtures}
+                onMediaLibraryUpdated={onRefresh}
+                defaultTitlePrefix={fixOpp ? `WEMA FC vs ${fixOpp}` : 'WEMA FC Match'}
+                assignedSection="Match Highlights Gallery"
+                maxItems={12}
+                helperText="Upload multiple match action photos or highlights thumbnails directly from your device."
+              />
 
-              <div>
-                <label className="block font-sans text-xs font-semibold text-slate-700">
-                  Publish Status
-                </label>
-                <select
-                  value={fixStatus}
-                  onChange={(e) => setFixStatus(e.target.value as PublicationStatus)}
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
-                >
-                  <option value="draft">Draft</option>
-                  <option value="pending_review">Pending Review</option>
-                  {canPublish && <option value="published">Published</option>}
-                  {canPublish && <option value="archived">Archived</option>}
-                </select>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block font-sans text-xs font-semibold text-slate-700">
+                    Linked Tactical Lineup
+                  </label>
+                  <select
+                    value={fixLineupId}
+                    onChange={(e) => setFixLineupId(e.target.value)}
+                    className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
+                  >
+                    <option value="">No lineup linked</option>
+                    {lineups.map((lu) => (
+                      <option key={lu.id} value={lu.id}>
+                        {lu.title} ({lu.formation})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-sans text-xs font-semibold text-slate-700">
+                    Publish Status
+                  </label>
+                  <select
+                    value={fixStatus}
+                    onChange={(e) => setFixStatus(e.target.value as PublicationStatus)}
+                    className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
+                  >
+                    <option value="draft">Draft</option>
+                    <option value="pending_review">Pending Review</option>
+                    {canPublishFixtures && <option value="published">Published</option>}
+                    {canPublishFixtures && <option value="archived">Archived</option>}
+                  </select>
+                </div>
               </div>
             </div>
 
-            <label className="inline-flex items-center gap-2 font-sans text-sm text-slate-700">
-              <input
-                type="checkbox"
-                checked={fixHome}
-                onChange={(e) => setFixHome(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300"
-              />
-              <span>Home Match for WEMA FC</span>
-            </label>
+            <div className="flex flex-wrap gap-6">
+              <label className="inline-flex items-center gap-2 font-sans text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={fixHome}
+                  onChange={(e) => setFixHome(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300"
+                />
+                <span>Home Match for WEMA FC</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 font-sans text-sm font-medium text-[#0B162C]">
+                <input
+                  type="checkbox"
+                  checked={syncToCalendar}
+                  onChange={(e) => setSyncToCalendar(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-[#0B162C]"
+                />
+                <span>Sync Automatically to Official Club Calendar (EAT)</span>
+              </label>
+            </div>
 
             <div>
               <label className="block font-sans text-xs font-semibold text-slate-700">
@@ -869,6 +1463,7 @@ export function HeritageAndMatchesPanel({
                   type="button"
                   onClick={() => {
                     setEditFixId(null);
+                    setEditFixNotes(undefined);
                     setFixComp('');
                     setFixOpp('');
                     setFixVenue('Benane Grounds');
@@ -876,13 +1471,17 @@ export function HeritageAndMatchesPanel({
                     setFixDate('');
                     setFixTime('');
                     setFixSeason('2026');
+                    setFixMatchType('League');
                     setFixState('scheduled');
                     setFixWemaScore('');
                     setFixOppScore('');
+                    setFixMotm('');
                     setFixReport('');
                     setFixMediaId('');
+                    setFixGalleryMediaIds([]);
                     setFixLineupId('');
-                    setFixStatus(canPublish ? 'published' : 'pending_review');
+                    setFixLinkedCalId('');
+                    setFixStatus(canPublishFixtures ? 'published' : 'pending_review');
                   }}
                   className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 font-sans text-sm font-semibold text-slate-700 hover:border-[#0B162C]"
                 >
@@ -909,8 +1508,10 @@ export function HeritageAndMatchesPanel({
                           : ''}
                       </p>
                       <p className="font-sans text-xs text-slate-600">
-                        {f.competitionName} · {formatMatchDateEAT(f.matchDate)}
+                        {f.competitionName}
+                        {f.matchType ? ` (${f.matchType})` : ''} · {formatMatchDateEAT(f.matchDate)}
                         {kickoff ? ` · ${kickoff}` : ''} · {f.matchState} · {f.status}
+                        {f.manOfTheMatch ? ` · MOTM: ${f.manOfTheMatch}` : ''}
                       </p>
                     </div>
                     <button
@@ -918,6 +1519,7 @@ export function HeritageAndMatchesPanel({
                       onClick={() => {
                         const split = splitMatchDateForAdmin(f.matchDate);
                         setEditFixId(f.id);
+                        setEditFixNotes(f.reviewNotes);
                         setFixComp(f.competitionName);
                         setFixOpp(f.opponent);
                         setFixVenue(f.venue);
@@ -925,14 +1527,18 @@ export function HeritageAndMatchesPanel({
                         setFixDate(split.datePart);
                         setFixTime(split.timePart);
                         setFixSeason(f.seasonYear || '2026');
+                        setFixMatchType(f.matchType || 'League');
                         setFixState(f.matchState);
                         setFixWemaScore(f.wemaScore !== undefined ? String(f.wemaScore) : '');
                         setFixOppScore(
                           f.opponentScore !== undefined ? String(f.opponentScore) : '',
                         );
+                        setFixMotm(f.manOfTheMatch || '');
                         setFixReport(f.matchReport || '');
                         setFixMediaId(f.mediaId || '');
+                        setFixGalleryMediaIds(f.galleryMediaIds || []);
                         setFixLineupId(f.lineupId || '');
+                        setFixLinkedCalId(f.linkedCalendarEventId || '');
                         setFixStatus(f.status);
                       }}
                       className="rounded-md border border-slate-300 bg-white px-3 py-1 font-sans text-xs font-semibold text-[#0B162C]"
@@ -953,6 +1559,12 @@ export function HeritageAndMatchesPanel({
           <h2 className="type-card-title border-b border-slate-200 pb-4 uppercase text-[#0B162C]">
             Newsroom &amp; Announcements
           </h2>
+
+          {editNewsNotes && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 font-sans text-xs text-amber-950">
+              <strong>Reviewer Feedback:</strong> {editNewsNotes}
+            </div>
+          )}
 
           <form onSubmit={handleSaveNews} className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
@@ -995,12 +1607,22 @@ export function HeritageAndMatchesPanel({
                   className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
                 />
               </div>
-              <MediaSelectField
-                label="Featured Article Photograph"
-                value={newsMediaId}
-                onChange={setNewsMediaId}
-                mediaList={mediaList}
-              />
+              <div className="sm:col-span-2">
+                <DirectImageUploadField
+                  label="Featured Article / Announcement Photograph"
+                  category="News and announcements"
+                  targetFolder="news"
+                  value={newsMediaId}
+                  onChange={setNewsMediaId}
+                  mediaList={mediaList}
+                  actorUid={actorUid}
+                  actorEmail={actorEmail}
+                  canPublish={canPublishNewsLive}
+                  onMediaLibraryUpdated={onRefresh}
+                  defaultTitlePrefix={newsTitle || 'WEMA FC News'}
+                  assignedSection="Newsroom & Announcements"
+                />
+              </div>
             </div>
 
             <div>
@@ -1081,6 +1703,7 @@ export function HeritageAndMatchesPanel({
                     type="button"
                     onClick={() => {
                       setEditNewsId(item.id);
+                      setEditNewsNotes(item.reviewNotes);
                       setNewsTitle(item.title);
                       setNewsCategory(item.category);
                       setNewsExcerpt(item.excerpt);

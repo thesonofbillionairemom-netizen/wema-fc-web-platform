@@ -15,6 +15,7 @@ import {
   fetchArchivedContentSummary,
   restoreArchivedRecord,
 } from '@/src/services/backupService';
+import { getDateKeyInClubTimezone } from '@/src/utils/matchTime';
 
 interface SecurityAndBackupsPanelProps {
   actorUid: string;
@@ -42,7 +43,11 @@ export function SecurityAndBackupsPanel({
   onRefresh,
 }: SecurityAndBackupsPanelProps) {
   const [auditSearch, setAuditSearch] = useState('');
+  const [auditActorFilter, setAuditActorFilter] = useState('all');
+  const [auditActionFilter, setAuditActionFilter] = useState('all');
   const [auditCollectionFilter, setAuditCollectionFilter] = useState('all');
+  const [auditFromDate, setAuditFromDate] = useState('');
+  const [auditToDate, setAuditToDate] = useState('');
   const [severityFilter, setSeverityFilter] = useState<'all' | 'info' | 'warning' | 'critical'>('all');
 
   const [exporting, setExporting] = useState(false);
@@ -74,18 +79,48 @@ export function SecurityAndBackupsPanel({
     return Array.from(new Set(auditLogs.map((l) => l.collectionName))).sort();
   }, [auditLogs]);
 
+  const actorsInLogs = useMemo(() => {
+    return Array.from(new Set(auditLogs.map((l) => l.actorEmail).filter(Boolean))).sort();
+  }, [auditLogs]);
+
+  const actionsInLogs = useMemo(() => {
+    return Array.from(new Set(auditLogs.map((l) => l.action).filter(Boolean))).sort();
+  }, [auditLogs]);
+
   const filteredLogs = useMemo(() => {
     const q = auditSearch.trim().toLowerCase();
     return auditLogs.filter((log) => {
       if (auditCollectionFilter !== 'all' && log.collectionName !== auditCollectionFilter) {
         return false;
       }
+      if (auditActorFilter !== 'all' && log.actorEmail !== auditActorFilter) {
+        return false;
+      }
+      if (auditActionFilter !== 'all' && log.action !== auditActionFilter) {
+        return false;
+      }
+      if (auditFromDate || auditToDate) {
+        const ms = Date.parse(log.timestamp);
+        if (Number.isFinite(ms)) {
+          const logDateKey = getDateKeyInClubTimezone(ms);
+          if (auditFromDate && logDateKey < auditFromDate) return false;
+          if (auditToDate && logDateKey > auditToDate) return false;
+        }
+      }
       if (!q) return true;
       const hay =
         `${log.action} ${log.collectionName} ${log.summary} ${log.actorEmail} ${log.previousValue || ''} ${log.newValue || ''}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [auditLogs, auditCollectionFilter, auditSearch]);
+  }, [
+    auditLogs,
+    auditCollectionFilter,
+    auditActorFilter,
+    auditActionFilter,
+    auditFromDate,
+    auditToDate,
+    auditSearch,
+  ]);
 
   const filteredSecurityEvents = useMemo(() => {
     if (severityFilter === 'all') return securityEvents;
@@ -365,7 +400,7 @@ export function SecurityAndBackupsPanel({
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               type="search"
               value={auditSearch}
@@ -374,8 +409,35 @@ export function SecurityAndBackupsPanel({
               className="min-h-[38px] rounded-lg border border-slate-300 px-3 py-1.5 font-sans text-xs"
             />
             <select
+              value={auditActorFilter}
+              onChange={(e) => setAuditActorFilter(e.target.value)}
+              aria-label="Filter by administrator"
+              className="min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-sans text-xs"
+            >
+              <option value="all">All Administrators</option>
+              {actorsInLogs.map((actor) => (
+                <option key={actor} value={actor}>
+                  {actor}
+                </option>
+              ))}
+            </select>
+            <select
+              value={auditActionFilter}
+              onChange={(e) => setAuditActionFilter(e.target.value)}
+              aria-label="Filter by action"
+              className="min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-sans text-xs"
+            >
+              <option value="all">All Actions</option>
+              {actionsInLogs.map((act) => (
+                <option key={act} value={act}>
+                  {act.replace(/_/g, ' ')}
+                </option>
+              ))}
+            </select>
+            <select
               value={auditCollectionFilter}
               onChange={(e) => setAuditCollectionFilter(e.target.value)}
+              aria-label="Filter by collection"
               className="min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-sans text-xs"
             >
               <option value="all">All Collections</option>
@@ -385,6 +447,45 @@ export function SecurityAndBackupsPanel({
                 </option>
               ))}
             </select>
+            <label className="flex items-center gap-1 font-sans text-[11px] text-slate-600">
+              <span>From:</span>
+              <input
+                type="date"
+                value={auditFromDate}
+                onChange={(e) => setAuditFromDate(e.target.value)}
+                className="min-h-[38px] rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-sans text-xs text-[#0B162C]"
+              />
+            </label>
+            <label className="flex items-center gap-1 font-sans text-[11px] text-slate-600">
+              <span>To:</span>
+              <input
+                type="date"
+                value={auditToDate}
+                onChange={(e) => setAuditToDate(e.target.value)}
+                className="min-h-[38px] rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-sans text-xs text-[#0B162C]"
+              />
+            </label>
+            {(auditSearch ||
+              auditActorFilter !== 'all' ||
+              auditActionFilter !== 'all' ||
+              auditCollectionFilter !== 'all' ||
+              auditFromDate ||
+              auditToDate) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuditSearch('');
+                  setAuditActorFilter('all');
+                  setAuditActionFilter('all');
+                  setAuditCollectionFilter('all');
+                  setAuditFromDate('');
+                  setAuditToDate('');
+                }}
+                className="min-h-[38px] rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 font-sans text-xs font-semibold text-[#0B162C] hover:bg-slate-100"
+              >
+                Reset Filters
+              </button>
+            )}
           </div>
         </div>
 

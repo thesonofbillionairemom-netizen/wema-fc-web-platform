@@ -20,7 +20,7 @@ import {
 import { PRIMARY_NAV_GROUPS } from '@/src/config/navigation';
 import { saveClubSettings } from '@/src/services/clubSettingsService';
 import { createChangeRequest } from '@/src/services/rbacService';
-import { MediaSelectField } from '@/src/components/admin/MediaSelectField';
+import { DirectImageUploadField } from '@/src/components/admin/ImageUploadField';
 import { useClubBranding } from '@/src/contexts/ClubBrandingContext';
 
 interface InterfaceEditorPanelProps {
@@ -147,6 +147,7 @@ export function InterfaceEditorPanel({
     establishedYear,
     heroMediaId: heroMediaId || undefined,
     logoMediaId: logoMediaId || undefined,
+    altLogoMediaIds: draftSettings.altLogoMediaIds || [],
     heroDescription,
     heroPrimaryCtaLabel,
     heroSecondaryCtaLabel,
@@ -404,18 +405,36 @@ export function InterfaceEditorPanel({
               />
             </div>
 
-            <MediaSelectField
+            <DirectImageUploadField
               label="Homepage Hero Team Photograph"
+              category="Homepage hero"
+              targetFolder="club/hero"
               value={heroMediaId}
               onChange={setHeroMediaId}
               mediaList={mediaList}
+              actorUid={actorUid}
+              actorEmail={actorEmail}
+              canPublish={canApprove}
+              onMediaLibraryUpdated={onRefresh}
+              assignedSection="Homepage Hero Background"
+              disabled={!canManageBranding && !canApprove}
             />
 
-            <MediaSelectField
+            <DirectImageUploadField
               label="Official Club Crest / Logo"
+              category="Club identity and logo"
+              targetFolder="club/logo"
               value={logoMediaId}
               onChange={setLogoMediaId}
               mediaList={mediaList}
+              actorUid={actorUid}
+              actorEmail={actorEmail}
+              canPublish={canApprove}
+              onMediaLibraryUpdated={onRefresh}
+              assignedSection="Header, Hero, Footer & PWA"
+              isLogoOrSponsor
+              cropAspect="1:1"
+              disabled={!canManageBranding && !canApprove}
             />
           </div>
 

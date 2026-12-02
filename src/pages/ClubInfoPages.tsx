@@ -9,7 +9,10 @@ import { SectionHeader } from '@/src/components/common/SectionHeader';
 import { StatusNotice } from '@/src/components/common/StatusNotice';
 
 export function AboutPage() {
-  const { settings, heroMedia } = useClubBranding();
+  const { settings, heroMedia, mediaMap } = useClubBranding();
+  const altLogos = (settings.altLogoMediaIds || [])
+    .map((id) => mediaMap[id])
+    .filter((item): item is NonNullable<typeof item> => Boolean(item?.url));
 
   return (
     <>
@@ -99,6 +102,37 @@ export function AboutPage() {
               </div>
             ))}
           </div>
+
+          {altLogos.length > 0 && (
+            <div className="border-t border-slate-200 pt-10">
+              <SectionHeader
+                kicker="Club Identity Marks"
+                title="Alternative Crests & Official Badges"
+                subtitle="Verified secondary marks and commemorative variations maintained by WEMA FC branding administration."
+              />
+              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {altLogos.map((logo) => (
+                  <div
+                    key={logo.id}
+                    className="overflow-hidden rounded-xl border border-slate-200 bg-[#0B162C] p-6 text-white"
+                  >
+                    <div className="flex aspect-4/3 items-center justify-center rounded-lg bg-white/5 p-4">
+                      <img
+                        src={logo.url}
+                        alt={logo.altText || logo.title}
+                        referrerPolicy="no-referrer"
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    </div>
+                    <p className="mt-3 font-sans text-sm font-semibold text-white">{logo.title}</p>
+                    {logo.caption && (
+                      <p className="mt-1 font-sans text-xs text-slate-300">{logo.caption}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </section>
     </>

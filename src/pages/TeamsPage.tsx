@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ShieldAlert, ShieldCheck, User, X } from 'lucide-react';
 import { useClubBranding } from '@/src/contexts/ClubBrandingContext';
-import { LineupRecord, PlayerPosition, PlayerRecord } from '@/src/types/club';
-import { fetchPublishedLineups, fetchPublishedPlayers } from '@/src/services/contentService';
+import { CoachStaffRecord, LineupRecord, PlayerPosition, PlayerRecord } from '@/src/types/club';
+import {
+  fetchPublishedCoaches,
+  fetchPublishedLineups,
+  fetchPublishedPlayers,
+} from '@/src/services/contentService';
 import { ClubCrest } from '@/src/components/common/ClubCrest';
 import { ManagedImage } from '@/src/components/common/ManagedImage';
 import { PageMeta } from '@/src/components/common/PageMeta';
@@ -22,6 +26,7 @@ const POSITION_FILTERS: ('All' | PlayerPosition)[] = [
 export default function TeamsPage() {
   const { mediaMap, publishedMedia } = useClubBranding();
   const [players, setPlayers] = useState<PlayerRecord[]>([]);
+  const [coaches, setCoaches] = useState<CoachStaffRecord[]>([]);
   const [lineups, setLineups] = useState<LineupRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -34,10 +39,12 @@ export default function TeamsPage() {
     let active = true;
     Promise.all([
       fetchPublishedPlayers().catch(() => []),
+      fetchPublishedCoaches().catch(() => []),
       fetchPublishedLineups().catch(() => []),
-    ]).then(([pList, lList]) => {
+    ]).then(([pList, cList, lList]) => {
       if (!active) return;
       setPlayers(pList);
+      setCoaches(cList);
       setLineups(lList);
       if (lList.length > 0) setSelectedLineupId(lList[0].id);
       setLoading(false);
@@ -236,9 +243,71 @@ export default function TeamsPage() {
         </div>
       </section>
 
+      {/* Coaching & Technical Staff */}
+      <section className="border-b border-slate-200 bg-white py-12 sm:py-16">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+          <SectionHeader
+            kicker="Technical Leadership"
+            title="Coaches &amp; Technical Staff"
+            subtitle="Verified WEMA FC coaches, managers, and backroom personnel supporting squad development."
+          />
+
+          {coaches.length === 0 ? (
+            <StatusNotice
+              title="Coaching &amp; Staff Profiles Pending Publication"
+              description="Verified coach and technical staff profiles published in the Admin Portal appear here automatically."
+            />
+          ) : (
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {coaches.map((coach) => {
+                const photo = coach.mediaId ? mediaMap[coach.mediaId] : undefined;
+                return (
+                  <article
+                    key={coach.id}
+                    className="overflow-hidden rounded-xl border border-slate-200 bg-[#F8FAFC]"
+                  >
+                    {photo?.url ? (
+                      <ManagedImage
+                        src={photo.url}
+                        alt={photo.altText || coach.fullName}
+                        focalX={photo.focalX}
+                        focalY={photo.focalY}
+                        aspectClassName="aspect-[4/3]"
+                      />
+                    ) : (
+                      <div className="flex aspect-[4/3] items-center justify-center bg-[#0B162C] text-[#C89B3C]">
+                        <User className="h-12 w-12 opacity-60" aria-hidden="true" />
+                      </div>
+                    )}
+                    <div className="space-y-2 p-5">
+                      <p className="font-sans text-xs font-semibold text-[#9A7220] uppercase">
+                        {coach.roleTitle} · {coach.tenureStatus} ({coach.seasonYears})
+                      </p>
+                      <h3 className="type-card-title uppercase text-[#0B162C]">
+                        {coach.fullName}
+                      </h3>
+                      {coach.biography && (
+                        <p className="font-sans text-sm leading-relaxed text-slate-600">
+                          {coach.biography}
+                        </p>
+                      )}
+                      {coach.achievements && (
+                        <p className="rounded border border-slate-200 bg-white p-2.5 font-sans text-xs text-slate-700">
+                          <strong>Highlights:</strong> {coach.achievements}
+                        </p>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* Coaching Staff & Squad Group Photographs */}
       {squadPhotos.length > 0 && (
-        <section className="bg-white py-12 sm:py-16">
+        <section className="bg-[#F8FAFC] py-12 sm:py-16">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
             <SectionHeader
               kicker="Team Photography"

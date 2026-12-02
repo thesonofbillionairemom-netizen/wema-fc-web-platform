@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '@/src/lib/firebase';
 import {
+  CoachStaffRecord,
   ConfirmationStatus,
   ContactCategory,
   ContactStatus,
@@ -32,6 +33,7 @@ import {
   PlayerPosition,
   PlayerRecord,
   PublicationStatus,
+  SeasonArchiveRecord,
   SquadStatus,
   TrophyRecord,
 } from '@/src/types/club';
@@ -40,7 +42,9 @@ import { clampString, slugify, timestampToIso } from '@/src/services/firestoreUt
 
 function sanitizeStatusForRole(status: PublicationStatus, canPublish: boolean): PublicationStatus {
   if (canPublish) return status;
-  if (status === 'published' || status === 'archived') return 'pending_review';
+  if (status === 'published' || status === 'approved' || status === 'archived') {
+    return 'pending_review';
+  }
   return status;
 }
 
@@ -95,6 +99,7 @@ function mapTrophy(id: string, data: Record<string, unknown>): TrophyRecord {
     description: String(data.description ?? ''),
     historicalContext: String(data.historicalContext ?? ''),
     confirmationStatus: (data.confirmationStatus as ConfirmationStatus) || 'awaiting_confirmation',
+    reviewNotes: data.reviewNotes ? String(data.reviewNotes) : undefined,
     status: (data.status as PublicationStatus) || 'draft',
     mediaId: data.mediaId ? String(data.mediaId) : undefined,
     authorId: data.authorId ? String(data.authorId) : undefined,
@@ -261,6 +266,7 @@ function mapPlayer(id: string, data: Record<string, unknown>): PlayerRecord {
     cleanSheets: typeof data.cleanSheets === 'number' ? data.cleanSheets : undefined,
     confirmationStatus:
       (data.confirmationStatus as ConfirmationStatus) || 'awaiting_confirmation',
+    reviewNotes: data.reviewNotes ? String(data.reviewNotes) : undefined,
     mediaId: data.mediaId ? String(data.mediaId) : undefined,
     status: (data.status as PublicationStatus) || 'draft',
     authorId: data.authorId ? String(data.authorId) : undefined,
@@ -417,6 +423,7 @@ function mapLegend(id: string, data: Record<string, unknown>): HallOfFameEntry {
       ? data.galleryMediaIds.map(String)
       : undefined,
     confirmationStatus: (data.confirmationStatus as ConfirmationStatus) || 'awaiting_confirmation',
+    reviewNotes: data.reviewNotes ? String(data.reviewNotes) : undefined,
     status: (data.status as PublicationStatus) || 'draft',
     authorId: data.authorId ? String(data.authorId) : undefined,
     createdAt: data.createdAt ? timestampToIso(data.createdAt) : undefined,
@@ -530,6 +537,7 @@ function mapMilestone(id: string, data: Record<string, unknown>): HistoryMilesto
     achievementSummary: data.achievementSummary ? String(data.achievementSummary) : undefined,
     mediaId: data.mediaId ? String(data.mediaId) : undefined,
     confirmationStatus: (data.confirmationStatus as ConfirmationStatus) || 'awaiting_confirmation',
+    reviewNotes: data.reviewNotes ? String(data.reviewNotes) : undefined,
     displayOrder: typeof data.displayOrder === 'number' ? data.displayOrder : undefined,
     status: (data.status as PublicationStatus) || 'draft',
     authorId: data.authorId ? String(data.authorId) : undefined,
@@ -701,6 +709,7 @@ function mapLineup(id: string, data: Record<string, unknown>): LineupRecord {
     notes: data.notes ? String(data.notes) : undefined,
     slots: Array.isArray(data.slots) ? (data.slots as LineupSlot[]) : [],
     confirmationStatus: (data.confirmationStatus as ConfirmationStatus) || 'awaiting_confirmation',
+    reviewNotes: data.reviewNotes ? String(data.reviewNotes) : undefined,
     status: (data.status as PublicationStatus) || 'draft',
     authorId: data.authorId ? String(data.authorId) : undefined,
     createdAt: data.createdAt ? timestampToIso(data.createdAt) : undefined,
@@ -819,14 +828,20 @@ function mapFixture(id: string, data: Record<string, unknown>): FixtureRecord {
     matchDate: String(data.matchDate ?? ''),
     seasonYear: data.seasonYear ? String(data.seasonYear) : undefined,
     matchState: (data.matchState as MatchStatus) || 'scheduled',
+    matchType: (data.matchType as FixtureRecord['matchType']) || undefined,
     wemaScore: typeof data.wemaScore === 'number' ? data.wemaScore : undefined,
     opponentScore: typeof data.opponentScore === 'number' ? data.opponentScore : undefined,
+    manOfTheMatch: data.manOfTheMatch ? String(data.manOfTheMatch) : undefined,
     matchReport: data.matchReport ? String(data.matchReport) : undefined,
     mediaId: data.mediaId ? String(data.mediaId) : undefined,
     galleryMediaIds: Array.isArray(data.galleryMediaIds)
       ? data.galleryMediaIds.map(String)
       : undefined,
     lineupId: data.lineupId ? String(data.lineupId) : undefined,
+    linkedCalendarEventId: data.linkedCalendarEventId
+      ? String(data.linkedCalendarEventId)
+      : undefined,
+    reviewNotes: data.reviewNotes ? String(data.reviewNotes) : undefined,
     status: (data.status as PublicationStatus) || 'draft',
     authorId: data.authorId ? String(data.authorId) : undefined,
     createdAt: data.createdAt ? timestampToIso(data.createdAt) : undefined,
@@ -867,6 +882,7 @@ export async function saveFixtureRecord(
         matchDate: clampString(input.matchDate, 40),
         seasonYear: input.seasonYear?.trim() ? clampString(input.seasonYear, 16) : deleteField(),
         matchState: input.matchState,
+        matchType: input.matchType || deleteField(),
         wemaScore:
           typeof input.wemaScore === 'number' && input.wemaScore >= 0
             ? input.wemaScore
@@ -875,12 +891,18 @@ export async function saveFixtureRecord(
           typeof input.opponentScore === 'number' && input.opponentScore >= 0
             ? input.opponentScore
             : deleteField(),
+        manOfTheMatch: input.manOfTheMatch?.trim()
+          ? clampString(input.manOfTheMatch, 120)
+          : deleteField(),
         matchReport: input.matchReport?.trim()
           ? clampString(input.matchReport, 4000)
           : deleteField(),
         mediaId: input.mediaId?.trim() ? clampString(input.mediaId, 128) : deleteField(),
         galleryMediaIds: galleryIds.length > 0 ? galleryIds : deleteField(),
         lineupId: input.lineupId?.trim() ? clampString(input.lineupId, 128) : deleteField(),
+        linkedCalendarEventId: input.linkedCalendarEventId?.trim()
+          ? clampString(input.linkedCalendarEventId, 128)
+          : deleteField(),
         status: safeStatus,
         updatedAt: serverTimestamp(),
       };
@@ -913,16 +935,23 @@ export async function saveFixtureRecord(
       updatedAt: serverTimestamp(),
     };
     if (input.seasonYear?.trim()) createData.seasonYear = clampString(input.seasonYear, 16);
+    if (input.matchType) createData.matchType = input.matchType;
     if (typeof input.wemaScore === 'number' && input.wemaScore >= 0) {
       createData.wemaScore = input.wemaScore;
     }
     if (typeof input.opponentScore === 'number' && input.opponentScore >= 0) {
       createData.opponentScore = input.opponentScore;
     }
+    if (input.manOfTheMatch?.trim()) {
+      createData.manOfTheMatch = clampString(input.manOfTheMatch, 120);
+    }
     if (input.matchReport?.trim()) createData.matchReport = clampString(input.matchReport, 4000);
     if (input.mediaId?.trim()) createData.mediaId = clampString(input.mediaId, 128);
     if (galleryIds.length > 0) createData.galleryMediaIds = galleryIds;
     if (input.lineupId?.trim()) createData.lineupId = clampString(input.lineupId, 128);
+    if (input.linkedCalendarEventId?.trim()) {
+      createData.linkedCalendarEventId = clampString(input.linkedCalendarEventId, 128);
+    }
 
     const created = await addDoc(collection(db, 'fixtures'), createData);
     await logAdminAction({
@@ -953,6 +982,7 @@ function mapNews(id: string, data: Record<string, unknown>): NewsArticleRecord {
     authorName: String(data.authorName ?? 'WEMA FC Editorial'),
     featured: Boolean(data.featured),
     mediaId: data.mediaId ? String(data.mediaId) : undefined,
+    reviewNotes: data.reviewNotes ? String(data.reviewNotes) : undefined,
     status: (data.status as PublicationStatus) || 'draft',
     authorId: data.authorId ? String(data.authorId) : undefined,
     createdAt: data.createdAt ? timestampToIso(data.createdAt) : undefined,
@@ -1123,5 +1153,275 @@ export async function updateContactSubmissionStatus(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/* ===========================
+ * COACHES & TECHNICAL STAFF
+ * =========================== */
+function mapCoachStaff(id: string, data: Record<string, unknown>): CoachStaffRecord {
+  return {
+    id,
+    fullName: String(data.fullName ?? ''),
+    roleTitle: String(data.roleTitle ?? ''),
+    seasonYears: String(data.seasonYears ?? '2026'),
+    tenureStatus: (data.tenureStatus as CoachStaffRecord['tenureStatus']) || 'Current',
+    biography: data.biography ? String(data.biography) : undefined,
+    achievements: data.achievements ? String(data.achievements) : undefined,
+    mediaId: data.mediaId ? String(data.mediaId) : undefined,
+    confirmationStatus: (data.confirmationStatus as ConfirmationStatus) || 'verified',
+    reviewNotes: data.reviewNotes ? String(data.reviewNotes) : undefined,
+    status: (data.status as PublicationStatus) || 'draft',
+    authorId: data.authorId ? String(data.authorId) : undefined,
+    createdAt: data.createdAt ? timestampToIso(data.createdAt) : undefined,
+    updatedAt: data.updatedAt ? timestampToIso(data.updatedAt) : undefined,
+  };
+}
+
+export async function fetchPublishedCoaches(): Promise<CoachStaffRecord[]> {
+  const list = await fetchPublishedCollection('coaches', mapCoachStaff);
+  return list.sort((a, b) => a.fullName.localeCompare(b.fullName));
+}
+
+export async function fetchAdminCoaches(
+  actorUid: string,
+  hasFullAccess: boolean,
+): Promise<CoachStaffRecord[]> {
+  const list = await fetchAdminCollection('coaches', actorUid, hasFullAccess, mapCoachStaff);
+  return list.sort((a, b) => a.fullName.localeCompare(b.fullName));
+}
+
+export async function saveCoachRecord(
+  actorUid: string,
+  actorEmail: string,
+  canPublish: boolean,
+  input: Omit<CoachStaffRecord, 'id' | 'authorId' | 'createdAt' | 'updatedAt'> & { id?: string },
+): Promise<string> {
+  const safeStatus = sanitizeStatusForRole(input.status, canPublish);
+
+  if (input.id) {
+    const path = `coaches/${input.id}`;
+    try {
+      const updateData: Record<string, unknown> = {
+        fullName: clampString(input.fullName, 120),
+        roleTitle: clampString(input.roleTitle, 120),
+        seasonYears: clampString(input.seasonYears, 60),
+        tenureStatus: input.tenureStatus,
+        biography: input.biography?.trim() ? clampString(input.biography, 2000) : deleteField(),
+        achievements: input.achievements?.trim()
+          ? clampString(input.achievements, 2000)
+          : deleteField(),
+        mediaId: input.mediaId?.trim() ? clampString(input.mediaId, 128) : deleteField(),
+        confirmationStatus: input.confirmationStatus,
+        status: safeStatus,
+        updatedAt: serverTimestamp(),
+      };
+      await updateDoc(doc(db, 'coaches', input.id), updateData);
+      await logAdminAction({
+        actorUid,
+        actorEmail,
+        action: safeStatus === 'published' ? 'publish' : 'update',
+        collectionName: 'coaches',
+        recordId: input.id,
+        summary: `Updated coach/staff profile "${input.fullName}" (${input.roleTitle}).`,
+      });
+      return input.id;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  }
+
+  try {
+    const createData: Record<string, unknown> = {
+      fullName: clampString(input.fullName, 120),
+      roleTitle: clampString(input.roleTitle, 120),
+      seasonYears: clampString(input.seasonYears, 60),
+      tenureStatus: input.tenureStatus,
+      confirmationStatus: input.confirmationStatus || 'verified',
+      status: safeStatus,
+      authorId: actorUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (input.biography?.trim()) createData.biography = clampString(input.biography, 2000);
+    if (input.achievements?.trim()) createData.achievements = clampString(input.achievements, 2000);
+    if (input.mediaId?.trim()) createData.mediaId = clampString(input.mediaId, 128);
+
+    const created = await addDoc(collection(db, 'coaches'), createData);
+    await logAdminAction({
+      actorUid,
+      actorEmail,
+      action: safeStatus === 'published' ? 'publish' : 'create',
+      collectionName: 'coaches',
+      recordId: created.id,
+      summary: `Added coach/staff profile "${input.fullName}" (${input.roleTitle}).`,
+    });
+    return created.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'coaches');
+  }
+}
+
+/* ===========================
+ * SEASON ARCHIVES (2010+)
+ * =========================== */
+function mapSeasonArchive(id: string, data: Record<string, unknown>): SeasonArchiveRecord {
+  return {
+    id,
+    seasonYear: String(data.seasonYear ?? '2010'),
+    headCoach: data.headCoach ? String(data.headCoach) : undefined,
+    captain: data.captain ? String(data.captain) : undefined,
+    competitionsSummary: data.competitionsSummary ? String(data.competitionsSummary) : undefined,
+    finalStanding: data.finalStanding ? String(data.finalStanding) : undefined,
+    matchesPlayed: typeof data.matchesPlayed === 'number' ? data.matchesPlayed : undefined,
+    wins: typeof data.wins === 'number' ? data.wins : undefined,
+    draws: typeof data.draws === 'number' ? data.draws : undefined,
+    losses: typeof data.losses === 'number' ? data.losses : undefined,
+    goalsFor: typeof data.goalsFor === 'number' ? data.goalsFor : undefined,
+    goalsAgainst: typeof data.goalsAgainst === 'number' ? data.goalsAgainst : undefined,
+    highlightsSummary: String(data.highlightsSummary ?? ''),
+    notablePlayers: data.notablePlayers ? String(data.notablePlayers) : undefined,
+    mediaId: data.mediaId ? String(data.mediaId) : undefined,
+    galleryMediaIds: Array.isArray(data.galleryMediaIds)
+      ? data.galleryMediaIds.map(String)
+      : undefined,
+    confirmationStatus: (data.confirmationStatus as ConfirmationStatus) || 'awaiting_confirmation',
+    reviewNotes: data.reviewNotes ? String(data.reviewNotes) : undefined,
+    status: (data.status as PublicationStatus) || 'draft',
+    authorId: data.authorId ? String(data.authorId) : undefined,
+    createdAt: data.createdAt ? timestampToIso(data.createdAt) : undefined,
+    updatedAt: data.updatedAt ? timestampToIso(data.updatedAt) : undefined,
+  };
+}
+
+export async function fetchPublishedSeasonArchives(): Promise<SeasonArchiveRecord[]> {
+  const list = await fetchPublishedCollection('seasonArchives', mapSeasonArchive);
+  return list.sort((a, b) => b.seasonYear.localeCompare(a.seasonYear));
+}
+
+export async function fetchAdminSeasonArchives(
+  actorUid: string,
+  hasFullAccess: boolean,
+): Promise<SeasonArchiveRecord[]> {
+  const list = await fetchAdminCollection(
+    'seasonArchives',
+    actorUid,
+    hasFullAccess,
+    mapSeasonArchive,
+  );
+  return list.sort((a, b) => b.seasonYear.localeCompare(a.seasonYear));
+}
+
+export async function saveSeasonArchiveRecord(
+  actorUid: string,
+  actorEmail: string,
+  canPublish: boolean,
+  input: Omit<SeasonArchiveRecord, 'id' | 'authorId' | 'createdAt' | 'updatedAt'> & {
+    id?: string;
+  },
+): Promise<string> {
+  const safeStatus = sanitizeStatusForRole(input.status, canPublish);
+  const seasonYear = clampString(input.seasonYear, 16).replace(/[^0-9-]/g, '') || '2010';
+  const galleryIds = (input.galleryMediaIds || []).filter(Boolean).slice(0, 12);
+
+  if (input.id) {
+    const path = `seasonArchives/${input.id}`;
+    try {
+      const updateData: Record<string, unknown> = {
+        seasonYear,
+        headCoach: input.headCoach?.trim() ? clampString(input.headCoach, 120) : deleteField(),
+        captain: input.captain?.trim() ? clampString(input.captain, 120) : deleteField(),
+        competitionsSummary: input.competitionsSummary?.trim()
+          ? clampString(input.competitionsSummary, 500)
+          : deleteField(),
+        finalStanding: input.finalStanding?.trim()
+          ? clampString(input.finalStanding, 200)
+          : deleteField(),
+        matchesPlayed:
+          typeof input.matchesPlayed === 'number' && input.matchesPlayed >= 0
+            ? input.matchesPlayed
+            : deleteField(),
+        wins: typeof input.wins === 'number' && input.wins >= 0 ? input.wins : deleteField(),
+        draws: typeof input.draws === 'number' && input.draws >= 0 ? input.draws : deleteField(),
+        losses: typeof input.losses === 'number' && input.losses >= 0 ? input.losses : deleteField(),
+        goalsFor:
+          typeof input.goalsFor === 'number' && input.goalsFor >= 0 ? input.goalsFor : deleteField(),
+        goalsAgainst:
+          typeof input.goalsAgainst === 'number' && input.goalsAgainst >= 0
+            ? input.goalsAgainst
+            : deleteField(),
+        highlightsSummary: clampString(input.highlightsSummary, 4000),
+        notablePlayers: input.notablePlayers?.trim()
+          ? clampString(input.notablePlayers, 1000)
+          : deleteField(),
+        mediaId: input.mediaId?.trim() ? clampString(input.mediaId, 128) : deleteField(),
+        galleryMediaIds: galleryIds.length > 0 ? galleryIds : deleteField(),
+        confirmationStatus: input.confirmationStatus,
+        status: safeStatus,
+        updatedAt: serverTimestamp(),
+      };
+      await updateDoc(doc(db, 'seasonArchives', input.id), updateData);
+      await logAdminAction({
+        actorUid,
+        actorEmail,
+        action: safeStatus === 'published' ? 'publish' : 'update',
+        collectionName: 'seasonArchives',
+        recordId: input.id,
+        summary: `Updated season archive ${seasonYear}.`,
+      });
+      return input.id;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  }
+
+  try {
+    const createData: Record<string, unknown> = {
+      seasonYear,
+      highlightsSummary: clampString(input.highlightsSummary, 4000),
+      confirmationStatus: input.confirmationStatus || 'awaiting_confirmation',
+      status: safeStatus,
+      authorId: actorUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (input.headCoach?.trim()) createData.headCoach = clampString(input.headCoach, 120);
+    if (input.captain?.trim()) createData.captain = clampString(input.captain, 120);
+    if (input.competitionsSummary?.trim()) {
+      createData.competitionsSummary = clampString(input.competitionsSummary, 500);
+    }
+    if (input.finalStanding?.trim()) {
+      createData.finalStanding = clampString(input.finalStanding, 200);
+    }
+    if (typeof input.matchesPlayed === 'number' && input.matchesPlayed >= 0) {
+      createData.matchesPlayed = input.matchesPlayed;
+    }
+    if (typeof input.wins === 'number' && input.wins >= 0) createData.wins = input.wins;
+    if (typeof input.draws === 'number' && input.draws >= 0) createData.draws = input.draws;
+    if (typeof input.losses === 'number' && input.losses >= 0) createData.losses = input.losses;
+    if (typeof input.goalsFor === 'number' && input.goalsFor >= 0) {
+      createData.goalsFor = input.goalsFor;
+    }
+    if (typeof input.goalsAgainst === 'number' && input.goalsAgainst >= 0) {
+      createData.goalsAgainst = input.goalsAgainst;
+    }
+    if (input.notablePlayers?.trim()) {
+      createData.notablePlayers = clampString(input.notablePlayers, 1000);
+    }
+    if (input.mediaId?.trim()) createData.mediaId = clampString(input.mediaId, 128);
+    if (galleryIds.length > 0) createData.galleryMediaIds = galleryIds;
+
+    const created = await addDoc(collection(db, 'seasonArchives'), createData);
+    await logAdminAction({
+      actorUid,
+      actorEmail,
+      action: safeStatus === 'published' ? 'publish' : 'create',
+      collectionName: 'seasonArchives',
+      recordId: created.id,
+      summary: `Archived WEMA FC season ${seasonYear}.`,
+    });
+    return created.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'seasonArchives');
   }
 }

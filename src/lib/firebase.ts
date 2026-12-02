@@ -181,7 +181,7 @@ export async function testStorageConnection(): Promise<StorageDiagnosticResult> 
 
   try {
     // Non-destructive read-only probe routed through the configured club Storage bucket
-    await list(getStorageRef('media/branding'), { maxResults: 1 });
+    await list(getStorageRef('club/logo'), { maxResults: 1 });
     return {
       status: 'ready',
       message:

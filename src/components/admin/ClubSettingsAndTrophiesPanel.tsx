@@ -23,6 +23,7 @@ import {
 import { saveClubSettings } from '@/src/services/clubSettingsService';
 import { saveTrophyRecord, seedInitial2026Trophies } from '@/src/services/contentService';
 import {
+  authorizeStorageAction,
   ensureOfficialLogoRegistered,
   fetchMediaVersions,
   isValidMediaUrl,
@@ -31,14 +32,21 @@ import {
   startMediaFileUpload,
   UploadController,
 } from '@/src/services/mediaService';
-import { MediaSelectField } from '@/src/components/admin/MediaSelectField';
+import {
+  DirectImageUploadField,
+  MultiImageUploadGalleryField,
+} from '@/src/components/admin/ImageUploadField';
+
+import { ApprovalPoliciesConfig, requiresApprovalForCategory } from '@/src/types/rbac';
 
 interface ClubSettingsAndTrophiesPanelProps {
   actorUid: string;
   actorEmail: string;
+  isSuperAdmin?: boolean;
   canPublish: boolean;
   canManageBranding?: boolean;
   canManageTrophies?: boolean;
+  approvalPolicies?: ApprovalPoliciesConfig;
   settings: ClubSettingsRecord;
   trophies: TrophyRecord[];
   mediaList: MediaAsset[];
@@ -48,9 +56,11 @@ interface ClubSettingsAndTrophiesPanelProps {
 export function ClubSettingsAndTrophiesPanel({
   actorUid,
   actorEmail,
+  isSuperAdmin = false,
   canPublish,
   canManageBranding,
   canManageTrophies,
+  approvalPolicies,
   settings,
   trophies,
   mediaList,
@@ -58,6 +68,12 @@ export function ClubSettingsAndTrophiesPanel({
 }: ClubSettingsAndTrophiesPanelProps) {
   const allowBranding = canManageBranding ?? canPublish;
   const allowTrophies = canManageTrophies ?? true;
+  const canPublishTrophies = !requiresApprovalForCategory(
+    approvalPolicies,
+    'trophies',
+    isSuperAdmin,
+    canPublish,
+  );
   // Club Settings Form
   const [officialName, setOfficialName] = useState(settings.officialName);
   const [primaryTagline, setPrimaryTagline] = useState(settings.primaryTagline);
@@ -66,9 +82,16 @@ export function ClubSettingsAndTrophiesPanel({
   const [establishedYear, setEstablishedYear] = useState(settings.establishedYear);
   const [heroMediaId, setHeroMediaId] = useState(settings.heroMediaId || '');
   const [logoMediaId, setLogoMediaId] = useState(settings.logoMediaId || '');
+  const [altLogoMediaIds, setAltLogoMediaIds] = useState<string[]>(settings.altLogoMediaIds || []);
+  const [sponsorMediaIds, setSponsorMediaIds] = useState<string[]>(() =>
+    mediaList
+      .filter((m) => m.category === 'Sponsors and partners' && m.status !== 'archived')
+      .map((m) => m.id),
+  );
 
   // Trophy Form
   const [editingTrophyId, setEditingTrophyId] = useState<string | null>(null);
+  const [editingTrophyNotes, setEditingTrophyNotes] = useState<string | undefined>(undefined);
   const [trophyTitle, setTrophyTitle] = useState('');
   const [competitionName, setCompetitionName] = useState('');
   const [seasonYear, setSeasonYear] = useState('2026');
@@ -79,7 +102,7 @@ export function ClubSettingsAndTrophiesPanel({
   const [confirmationStatus, setConfirmationStatus] =
     useState<ConfirmationStatus>('awaiting_confirmation');
   const [trophyStatus, setTrophyStatus] = useState<PublicationStatus>(
-    canPublish ? 'published' : 'pending_review',
+    canPublishTrophies ? 'published' : 'pending_review',
   );
 
   const [saving, setSaving] = useState(false);
@@ -124,7 +147,16 @@ export function ClubSettingsAndTrophiesPanel({
     setEstablishedYear(settings.establishedYear);
     setHeroMediaId(settings.heroMediaId || '');
     setLogoMediaId(settings.logoMediaId || '');
+    setAltLogoMediaIds(settings.altLogoMediaIds || []);
   }, [settings]);
+
+  useEffect(() => {
+    setSponsorMediaIds(
+      mediaList
+        .filter((m) => m.category === 'Sponsors and partners' && m.status !== 'archived')
+        .map((m) => m.id),
+    );
+  }, [mediaList]);
 
   useEffect(() => {
     if (allowBranding && activeLogoAsset?.id) {
@@ -153,8 +185,9 @@ export function ClubSettingsAndTrophiesPanel({
         establishedYear,
         heroMediaId: heroMediaId || undefined,
         logoMediaId: logoMediaId || undefined,
+        altLogoMediaIds,
       });
-      setMessage('Club settings, hero image slot, and official logo slot saved.');
+      setMessage('Club settings, hero image slot, and club logos saved.');
       await onRefresh();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to save club settings.');
@@ -165,6 +198,7 @@ export function ClubSettingsAndTrophiesPanel({
 
   const handleSelectTrophy = (item: TrophyRecord) => {
     setEditingTrophyId(item.id);
+    setEditingTrophyNotes(item.reviewNotes);
     setTrophyTitle(item.title);
     setCompetitionName(item.competitionName);
     setSeasonYear(item.seasonYear);
@@ -178,6 +212,7 @@ export function ClubSettingsAndTrophiesPanel({
 
   const resetTrophyForm = () => {
     setEditingTrophyId(null);
+    setEditingTrophyNotes(undefined);
     setTrophyTitle('');
     setCompetitionName('');
     setSeasonYear('2026');
@@ -186,7 +221,7 @@ export function ClubSettingsAndTrophiesPanel({
     setHistoricalContext('');
     setTrophyMediaId('');
     setConfirmationStatus('awaiting_confirmation');
-    setTrophyStatus(canPublish ? 'published' : 'pending_review');
+    setTrophyStatus(canPublishTrophies ? 'published' : 'pending_review');
   };
 
   const handleSaveTrophy = async (e: React.FormEvent) => {
@@ -195,7 +230,7 @@ export function ClubSettingsAndTrophiesPanel({
     setMessage(null);
     setErrorMsg(null);
     try {
-      await saveTrophyRecord(actorUid, actorEmail, canPublish, {
+      await saveTrophyRecord(actorUid, actorEmail, canPublishTrophies, {
         id: editingTrophyId || undefined,
         title: trophyTitle,
         competitionName,
@@ -224,12 +259,17 @@ export function ClubSettingsAndTrophiesPanel({
     setLogoLocalPreview(URL.createObjectURL(file));
     setLogoUploadPct(0);
 
-    const ctrl = startMediaFileUpload(file, 'Club identity and logo', actorUid, (pct) =>
-      setLogoUploadPct(pct),
-    );
-    logoUploadCtrl.current = ctrl;
-
     try {
+      await authorizeStorageAction('replace', 'club/logo');
+      const ctrl = startMediaFileUpload(
+        file,
+        'Club identity and logo',
+        actorUid,
+        (pct) => setLogoUploadPct(pct),
+        'public',
+        'club/logo',
+      );
+      logoUploadCtrl.current = ctrl;
       const res = await ctrl.promise;
       setLogoReplaceUrl(res.url);
       setLogoReplaceStoragePath(res.storagePath);
@@ -447,9 +487,9 @@ export function ClubSettingsAndTrophiesPanel({
                   Pre-Publish Replacement Preview
                 </p>
                 <p className="mt-1 font-sans text-xs text-slate-600">
-                  Upload a transparent PNG or paste a verified URL to inspect how the replacement
-                  appears on both light and dark club surfaces before publishing across the website
-                  and installed PWA.
+                  Upload a transparent PNG, WebP, or JPG file from your device to inspect how the
+                  replacement appears on both light and dark club surfaces before publishing across
+                  the website and installed PWA.
                 </p>
               </div>
 
@@ -492,49 +532,38 @@ export function ClubSettingsAndTrophiesPanel({
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
-                <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-lg border border-[#0B162C] bg-white px-4 py-2 font-sans text-xs font-semibold text-[#0B162C] hover:bg-slate-50">
-                  <Upload className="h-4 w-4 text-[#9A7220]" aria-hidden="true" />
+                <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-xs font-semibold text-white hover:bg-[#132240]">
+                  <Upload className="h-4 w-4 text-[#C89B3C]" aria-hidden="true" />
                   <span>Upload Replacement Crest File</span>
                   <input
                     type="file"
-                    accept="image/png,image/webp,image/avif,image/jpeg"
+                    accept="image/png,image/webp,image/avif,image/jpeg,.png,.webp,.avif,.jpg,.jpeg"
                     className="sr-only"
-                    onChange={(e) => void handleLogoFileUpload(e.target.files?.[0])}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleLogoFileUpload(file);
+                    }}
                   />
                 </label>
                 {logoUploadPct !== null && (
                   <span className="font-sans text-xs font-semibold text-[#9A7220]">
-                    Uploading... {logoUploadPct}%
+                    Uploading to club/logo/... {logoUploadPct}%
                   </span>
                 )}
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="block font-sans text-xs font-semibold text-slate-700">
-                    Replacement Logo URL *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={logoReplaceUrl}
-                    onChange={(e) => setLogoReplaceUrl(e.target.value)}
-                    placeholder="https://... or /wema-fc-crest-transparent.png"
-                    className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block font-sans text-xs font-semibold text-slate-700">
-                    Updated Alt Description
-                  </label>
-                  <input
-                    type="text"
-                    value={logoReplaceAlt}
-                    onChange={(e) => setLogoReplaceAlt(e.target.value)}
-                    placeholder={activeLogoAsset.altText}
-                    className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
-                  />
-                </div>
+              <div>
+                <label className="block font-sans text-xs font-semibold text-slate-700">
+                  Updated Alt Description
+                </label>
+                <input
+                  type="text"
+                  value={logoReplaceAlt}
+                  onChange={(e) => setLogoReplaceAlt(e.target.value)}
+                  placeholder={activeLogoAsset.altText}
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
+                />
               </div>
 
               <div className="flex flex-wrap justify-end gap-3">
@@ -716,21 +745,67 @@ export function ClubSettingsAndTrophiesPanel({
               />
             </div>
 
-            <MediaSelectField
-              label="Homepage Hero Team Photograph"
-              value={heroMediaId}
-              onChange={setHeroMediaId}
-              mediaList={mediaList}
-              helperText="Displayed prominently behind/beside the homepage headline."
-            />
+            <div className="sm:col-span-2">
+              <DirectImageUploadField
+                label="Homepage Hero Team Photograph"
+                helperText="Displayed prominently behind/beside the homepage headline and About page."
+                category="Homepage hero"
+                targetFolder="club/hero"
+                value={heroMediaId}
+                onChange={setHeroMediaId}
+                mediaList={mediaList}
+                actorUid={actorUid}
+                actorEmail={actorEmail}
+                canPublish={canPublish}
+                onMediaLibraryUpdated={onRefresh}
+                defaultTitlePrefix="WEMA FC Homepage Hero"
+                assignedSection="homepage-hero"
+                cropAspect="16:9"
+                disabled={!allowBranding}
+              />
+            </div>
 
-            <MediaSelectField
-              label="Official Club Crest / Logo"
-              value={logoMediaId}
-              onChange={setLogoMediaId}
-              mediaList={mediaList}
-              helperText="Synced across Header, Hero, Footer, Match Centre, Squad, Trophies, News, Admin & PWA icons."
-            />
+            <div className="sm:col-span-2">
+              <DirectImageUploadField
+                label="Official Club Crest / Logo"
+                helperText="Synced across Header, Hero, Footer, Match Centre, Squad, Trophies, News, Admin & PWA icons."
+                category="Club identity and logo"
+                targetFolder="club/logo"
+                value={logoMediaId}
+                onChange={setLogoMediaId}
+                mediaList={mediaList}
+                actorUid={actorUid}
+                actorEmail={actorEmail}
+                canPublish={canPublish}
+                onMediaLibraryUpdated={onRefresh}
+                defaultTitlePrefix="WEMA FC Official Crest"
+                assignedSection="club-official-logo"
+                cropAspect="1:1"
+                isLogoOrSponsor
+                disabled={!allowBranding}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <MultiImageUploadGalleryField
+                label="Alternative Club Logos & Secondary Marks"
+                helperText="Upload monochrome, commemorative, or horizontal club badge variations (up to 6)."
+                category="Club identity and logo"
+                targetFolder="club/logo"
+                values={altLogoMediaIds}
+                onChange={setAltLogoMediaIds}
+                mediaList={mediaList}
+                actorUid={actorUid}
+                actorEmail={actorEmail}
+                canPublish={canPublish}
+                onMediaLibraryUpdated={onRefresh}
+                defaultTitlePrefix="WEMA FC Alternative Mark"
+                assignedSection="club-alt-logos"
+                isLogoOrSponsor
+                maxItems={6}
+                disabled={!allowBranding}
+              />
+            </div>
           </div>
 
           <div className="mt-6 flex justify-end">
@@ -839,6 +914,12 @@ export function ClubSettingsAndTrophiesPanel({
             )}
           </div>
 
+          {editingTrophyNotes && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 font-sans text-xs text-amber-950">
+              <strong>Reviewer Feedback:</strong> {editingTrophyNotes}
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="block font-sans text-xs font-semibold text-slate-700">
@@ -895,11 +976,19 @@ export function ClubSettingsAndTrophiesPanel({
               />
             </div>
 
-            <MediaSelectField
+            <DirectImageUploadField
               label="Trophy / Team Celebration Photograph"
+              category="Trophy cabinet"
+              targetFolder="trophies"
               value={trophyMediaId}
               onChange={setTrophyMediaId}
               mediaList={mediaList}
+              actorUid={actorUid}
+              actorEmail={actorEmail}
+              canPublish={canPublishTrophies}
+              onMediaLibraryUpdated={onRefresh}
+              defaultTitlePrefix={trophyTitle || 'WEMA FC Trophy'}
+              assignedSection="Trophy Cabinet"
             />
 
             <div className="grid grid-cols-2 gap-3">
@@ -908,7 +997,7 @@ export function ClubSettingsAndTrophiesPanel({
                   Confirmation Status
                 </label>
                 <select
-                  disabled={!canPublish}
+                  disabled={!canPublishTrophies}
                   value={confirmationStatus}
                   onChange={(e) => setConfirmationStatus(e.target.value as ConfirmationStatus)}
                   className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm disabled:bg-slate-100"
@@ -928,8 +1017,8 @@ export function ClubSettingsAndTrophiesPanel({
                 >
                   <option value="draft">Draft</option>
                   <option value="pending_review">Pending Review</option>
-                  {canPublish && <option value="published">Published</option>}
-                  {canPublish && <option value="archived">Archived</option>}
+                  {canPublishTrophies && <option value="published">Published</option>}
+                  {canPublishTrophies && <option value="archived">Archived</option>}
                 </select>
               </div>
             </div>
@@ -971,6 +1060,38 @@ export function ClubSettingsAndTrophiesPanel({
           </button>
         </form>
       </div>
+      )}
+
+      {/* Sponsors & Partners Direct Logo Upload */}
+      {allowBranding && (
+        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
+          <div className="border-b border-slate-200 pb-4">
+            <p className="font-sans text-xs font-semibold tracking-wider text-[#9A7220] uppercase">
+              Confirmed Partnerships
+            </p>
+            <h2 className="type-card-title mt-1 uppercase text-[#0B162C]">
+              Sponsors &amp; Partners Logos
+            </h2>
+          </div>
+          <div className="mt-5">
+            <MultiImageUploadGalleryField
+              label="Official Sponsor & Partner Logos"
+              category="Sponsors and partners"
+              targetFolder="sponsors"
+              values={sponsorMediaIds}
+              onChange={setSponsorMediaIds}
+              mediaList={mediaList}
+              actorUid={actorUid}
+              actorEmail={actorEmail}
+              canPublish={canPublish}
+              onMediaLibraryUpdated={onRefresh}
+              assignedSection="Sponsors & Partners Page"
+              isLogoOrSponsor
+              maxItems={12}
+              helperText="Upload verified sponsor or partner logos directly into Firebase Storage (sponsors/). Published items appear automatically on the Sponsors & Partners page."
+            />
+          </div>
+        </div>
       )}
     </div>
   );

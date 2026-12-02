@@ -318,10 +318,22 @@ function mapAdminRole(id: string, data: Record<string, unknown>): AdminRoleProfi
     invitedBy: data.invitedBy ? String(data.invitedBy) : undefined,
     inviteId: data.inviteId ? String(data.inviteId) : undefined,
     acceptedAt: data.acceptedAt ? timestampToIso(data.acceptedAt) : undefined,
+    lastLoginAt: data.lastLoginAt ? timestampToIso(data.lastLoginAt) : undefined,
     createdBy: data.createdBy ? String(data.createdBy) : undefined,
     createdAt: data.createdAt ? timestampToIso(data.createdAt) : undefined,
     updatedAt: data.updatedAt ? timestampToIso(data.updatedAt) : undefined,
   };
+}
+
+export async function recordAdminLastLogin(uid: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'adminRoles', uid), {
+      lastLoginAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal if profile is not yet initialized or rules block offline write
+  }
 }
 
 export async function fetchAllAdminRoles(): Promise<AdminRoleProfile[]> {
@@ -924,7 +936,7 @@ export async function reviewChangeRequest(params: {
   actorEmail: string;
   actorRole: string;
   request: ChangeRequestRecord;
-  decision: 'approved' | 'published' | 'rejected';
+  decision: 'under_review' | 'approved' | 'published' | 'rejected' | 'draft';
   reviewNotes?: string;
 }): Promise<void> {
   const path = `changeRequests/${params.request.id}`;
@@ -964,22 +976,35 @@ export async function updateRecordPublicationStatus(params: {
     | 'trophies'
     | 'media'
     | 'players'
+    | 'coaches'
+    | 'seasonArchives'
     | 'hallOfFame'
     | 'historyMilestones'
     | 'lineups'
     | 'fixtures'
-    | 'news';
+    | 'news'
+    | 'calendarEvents';
   recordId: string;
   recordTitle: string;
   previousStatus: PublicationStatus;
   nextStatus: PublicationStatus;
+  reviewNotes?: string;
 }): Promise<void> {
   const path = `${params.collectionName}/${params.recordId}`;
   try {
-    await updateDoc(doc(db, params.collectionName, params.recordId), {
+    const payload: Record<string, unknown> = {
       status: params.nextStatus,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (params.reviewNotes !== undefined) {
+      payload.reviewNotes = params.reviewNotes.trim()
+        ? clampString(params.reviewNotes, 500)
+        : deleteField();
+    } else if (params.nextStatus === 'published' || params.nextStatus === 'approved') {
+      payload.reviewNotes = deleteField();
+    }
+
+    await updateDoc(doc(db, params.collectionName, params.recordId), payload);
 
     await logAdminAction({
       actorUid: params.actorUid,
@@ -995,7 +1020,7 @@ export async function updateRecordPublicationStatus(params: {
               : 'approval_decision',
       collectionName: params.collectionName,
       recordId: params.recordId,
-      summary: `${params.collectionName}: "${params.recordTitle}" moved from ${params.previousStatus} to ${params.nextStatus}.`,
+      summary: `${params.collectionName}: "${params.recordTitle}" moved from ${params.previousStatus} to ${params.nextStatus}${params.reviewNotes?.trim() ? ` (${params.reviewNotes.trim()})` : ''}.`,
       previousValue: params.previousStatus,
       newValue: params.nextStatus,
       approvalStatus: params.nextStatus,

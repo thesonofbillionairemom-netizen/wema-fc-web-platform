@@ -1,6 +1,7 @@
 import type {
   AnnouncementBannerConfig,
   ApprovalPoliciesConfig,
+  CalendarSettingsConfig,
   GalleryLayoutMode,
   HomepageSectionConfig,
 } from '@/src/types/rbac';
@@ -23,6 +24,7 @@ export const CLUB_IDENTITY = {
 export type PublicationStatus =
   | 'draft'
   | 'pending_review'
+  | 'under_review'
   | 'approved'
   | 'published'
   | 'rejected'
@@ -63,6 +65,9 @@ export interface MediaAsset {
   altText: string;
   caption?: string;
   photoDate?: string;
+  seasonYear?: string;
+  competitionName?: string;
+  mediaKind?: 'photo' | 'video';
   assignedSection?: string;
   focalX: number;
   focalY: number;
@@ -70,6 +75,7 @@ export interface MediaAsset {
   consentVerified?: boolean;
   minorConsentConfirmed?: boolean;
   consentNotes?: string;
+  reviewNotes?: string;
   status: PublicationStatus;
   uploadedBy: string;
   displayOrder?: number;
@@ -95,6 +101,7 @@ export interface ClubSettingsRecord {
   establishedYear: number;
   heroMediaId?: string;
   logoMediaId?: string;
+  altLogoMediaIds?: string[];
   heroDescription?: string;
   heroPrimaryCtaLabel?: string;
   heroSecondaryCtaLabel?: string;
@@ -105,6 +112,7 @@ export interface ClubSettingsRecord {
   homepageSections?: HomepageSectionConfig[];
   navigationLabels?: Record<string, string>;
   approvalPolicies?: ApprovalPoliciesConfig;
+  calendarSettings?: CalendarSettingsConfig;
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -118,6 +126,7 @@ export interface TrophyRecord {
   description: string;
   historicalContext: string;
   confirmationStatus: ConfirmationStatus;
+  reviewNotes?: string;
   status: PublicationStatus;
   mediaId?: string;
   authorId?: string;
@@ -151,7 +160,52 @@ export interface PlayerRecord {
   assists?: number;
   cleanSheets?: number;
   confirmationStatus?: ConfirmationStatus;
+  reviewNotes?: string;
   mediaId?: string;
+  status: PublicationStatus;
+  authorId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type CoachTenureStatus = 'Current' | 'Former' | 'Awaiting Confirmation';
+
+export interface CoachStaffRecord {
+  id: string;
+  fullName: string;
+  roleTitle: string;
+  seasonYears: string;
+  tenureStatus: CoachTenureStatus;
+  biography?: string;
+  achievements?: string;
+  mediaId?: string;
+  confirmationStatus: ConfirmationStatus;
+  reviewNotes?: string;
+  status: PublicationStatus;
+  authorId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SeasonArchiveRecord {
+  id: string;
+  seasonYear: string;
+  headCoach?: string;
+  captain?: string;
+  competitionsSummary?: string;
+  finalStanding?: string;
+  matchesPlayed?: number;
+  wins?: number;
+  draws?: number;
+  losses?: number;
+  goalsFor?: number;
+  goalsAgainst?: number;
+  highlightsSummary: string;
+  notablePlayers?: string;
+  mediaId?: string;
+  galleryMediaIds?: string[];
+  confirmationStatus: ConfirmationStatus;
+  reviewNotes?: string;
   status: PublicationStatus;
   authorId?: string;
   createdAt?: string;
@@ -169,6 +223,7 @@ export interface HallOfFameEntry {
   mediaId?: string;
   galleryMediaIds?: string[];
   confirmationStatus: ConfirmationStatus;
+  reviewNotes?: string;
   status: PublicationStatus;
   authorId?: string;
   createdAt?: string;
@@ -184,6 +239,7 @@ export interface HistoryMilestoneRecord {
   achievementSummary?: string;
   mediaId?: string;
   confirmationStatus: ConfirmationStatus;
+  reviewNotes?: string;
   displayOrder?: number;
   status: PublicationStatus;
   authorId?: string;
@@ -217,11 +273,14 @@ export interface LineupRecord {
   notes?: string;
   slots: LineupSlot[];
   confirmationStatus: ConfirmationStatus;
+  reviewNotes?: string;
   status: PublicationStatus;
   authorId?: string;
   createdAt?: string;
   updatedAt?: string;
 }
+
+export type MatchType = 'League' | 'Tournament' | 'Cup' | 'Friendly';
 
 export interface FixtureRecord {
   id: string;
@@ -232,12 +291,16 @@ export interface FixtureRecord {
   matchDate: string;
   seasonYear?: string;
   matchState: MatchStatus;
+  matchType?: MatchType;
   wemaScore?: number;
   opponentScore?: number;
+  manOfTheMatch?: string;
   matchReport?: string;
   mediaId?: string;
   galleryMediaIds?: string[];
   lineupId?: string;
+  linkedCalendarEventId?: string;
+  reviewNotes?: string;
   status: PublicationStatus;
   authorId?: string;
   createdAt?: string;
@@ -256,10 +319,71 @@ export interface NewsArticleRecord {
   authorName: string;
   featured: boolean;
   mediaId?: string;
+  reviewNotes?: string;
   status: PublicationStatus;
   authorId?: string;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export const CALENDAR_EVENT_CATEGORIES = [
+  'Official football matches',
+  'Upcoming fixtures',
+  'Training sessions',
+  'Friendly matches',
+  'Tournaments and competitions',
+  'Club meetings',
+  'Annual general meetings',
+  'Award ceremonies',
+  'Trophy celebrations',
+  'Player registration deadlines',
+  'Community activities',
+  'Club announcements',
+  'Club anniversaries',
+  'Other special events',
+] as const;
+
+export type CalendarEventCategory = (typeof CALENDAR_EVENT_CATEGORIES)[number];
+
+export type CalendarVisibility = 'public' | 'internal';
+
+export interface CalendarChangeHistoryEntry {
+  changedAt: string;
+  changedByUid: string;
+  changedByEmail: string;
+  changeType: 'created' | 'updated' | 'rescheduled' | 'cancelled' | 'status_changed';
+  summary: string;
+}
+
+export interface CalendarEventRecord {
+  id: string;
+  title: string;
+  category: CalendarEventCategory;
+  description: string;
+  startAt: string;
+  endAt: string;
+  startDateKey: string;
+  endDateKey: string;
+  allDay: boolean;
+  multiDay: boolean;
+  venue: string;
+  opponent?: string;
+  competitionName?: string;
+  responsibleAdminUid?: string;
+  responsibleAdminEmail?: string;
+  responsibleAdminName?: string;
+  mediaId?: string;
+  linkedFixtureId?: string;
+  visibility: CalendarVisibility;
+  status: PublicationStatus;
+  reminderMinutesBefore?: number;
+  isCancelled?: boolean;
+  cancellationReason?: string;
+  reviewNotes?: string;
+  changeHistory?: CalendarChangeHistoryEntry[];
+  authorId: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type ContactCategory =
@@ -300,7 +424,12 @@ export type AuditAction =
   | 'custom_role_change'
   | 'approval_decision'
   | 'design_publish'
-  | 'data_export';
+  | 'data_export'
+  | 'calendar_create'
+  | 'calendar_update'
+  | 'calendar_reschedule'
+  | 'calendar_cancel'
+  | 'settings_update';
 
 export interface AuditLogRecord {
   id: string;

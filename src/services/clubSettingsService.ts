@@ -11,6 +11,8 @@ import { CLUB_IDENTITY, ClubSettingsRecord } from '@/src/types/club';
 import {
   AnnouncementBannerConfig,
   ApprovalPoliciesConfig,
+  CalendarSettingsConfig,
+  DEFAULT_CALENDAR_SETTINGS,
   DEFAULT_HOMEPAGE_SECTIONS,
   GalleryLayoutMode,
   HomepageSectionConfig,
@@ -46,7 +48,15 @@ export const DEFAULT_CLUB_SETTINGS: ClubSettingsRecord = {
   approvalPolicies: {
     requireApprovalForEditors: true,
     requireApprovalForHomepageDesign: false,
+    requireApprovalForFixtures: true,
+    requireApprovalForPlayers: true,
+    requireApprovalForTrophies: true,
+    requireApprovalForHistory: true,
+    requireApprovalForNews: true,
+    requireApprovalForMedia: true,
+    requireApprovalForCalendar: true,
   },
+  calendarSettings: DEFAULT_CALENDAR_SETTINGS,
 };
 
 function normalizeHomepageSections(raw: unknown): HomepageSectionConfig[] {
@@ -87,6 +97,11 @@ function mapClubSettingsDoc(id: string, data: Record<string, unknown>): ClubSett
       ? (data.approvalPolicies as Partial<ApprovalPoliciesConfig>)
       : undefined;
 
+  const calendarRaw =
+    data.calendarSettings && typeof data.calendarSettings === 'object'
+      ? (data.calendarSettings as Partial<CalendarSettingsConfig>)
+      : undefined;
+
   const navRaw =
     data.navigationLabels && typeof data.navigationLabels === 'object'
       ? (data.navigationLabels as Record<string, unknown>)
@@ -101,6 +116,8 @@ function mapClubSettingsDoc(id: string, data: Record<string, unknown>): ClubSett
     }
   }
 
+  const baseRequireEditors = policiesRaw ? policiesRaw.requireApprovalForEditors !== false : true;
+
   return {
     id,
     officialName: String(data.officialName || DEFAULT_CLUB_SETTINGS.officialName),
@@ -110,6 +127,9 @@ function mapClubSettingsDoc(id: string, data: Record<string, unknown>): ClubSett
     establishedYear: Number(data.establishedYear || DEFAULT_CLUB_SETTINGS.establishedYear),
     heroMediaId: data.heroMediaId ? String(data.heroMediaId) : undefined,
     logoMediaId: data.logoMediaId ? String(data.logoMediaId) : undefined,
+    altLogoMediaIds: Array.isArray(data.altLogoMediaIds)
+      ? data.altLogoMediaIds.map(String).filter(Boolean).slice(0, 6)
+      : undefined,
     heroDescription: data.heroDescription
       ? String(data.heroDescription)
       : DEFAULT_CLUB_SETTINGS.heroDescription,
@@ -141,12 +161,62 @@ function mapClubSettingsDoc(id: string, data: Record<string, unknown>): ClubSett
       : DEFAULT_CLUB_SETTINGS.announcementBanner,
     homepageSections: normalizeHomepageSections(data.homepageSections),
     navigationLabels: navLabels,
-    approvalPolicies: policiesRaw
+    approvalPolicies: {
+      requireApprovalForEditors: baseRequireEditors,
+      requireApprovalForHomepageDesign: Boolean(policiesRaw?.requireApprovalForHomepageDesign),
+      requireApprovalForFixtures:
+        policiesRaw?.requireApprovalForFixtures !== undefined
+          ? Boolean(policiesRaw.requireApprovalForFixtures)
+          : baseRequireEditors,
+      requireApprovalForPlayers:
+        policiesRaw?.requireApprovalForPlayers !== undefined
+          ? Boolean(policiesRaw.requireApprovalForPlayers)
+          : baseRequireEditors,
+      requireApprovalForTrophies:
+        policiesRaw?.requireApprovalForTrophies !== undefined
+          ? Boolean(policiesRaw.requireApprovalForTrophies)
+          : baseRequireEditors,
+      requireApprovalForHistory:
+        policiesRaw?.requireApprovalForHistory !== undefined
+          ? Boolean(policiesRaw.requireApprovalForHistory)
+          : baseRequireEditors,
+      requireApprovalForNews:
+        policiesRaw?.requireApprovalForNews !== undefined
+          ? Boolean(policiesRaw.requireApprovalForNews)
+          : baseRequireEditors,
+      requireApprovalForMedia:
+        policiesRaw?.requireApprovalForMedia !== undefined
+          ? Boolean(policiesRaw.requireApprovalForMedia)
+          : baseRequireEditors,
+      requireApprovalForCalendar:
+        policiesRaw?.requireApprovalForCalendar !== undefined
+          ? Boolean(policiesRaw.requireApprovalForCalendar)
+          : baseRequireEditors,
+    },
+    calendarSettings: calendarRaw
       ? {
-          requireApprovalForEditors: policiesRaw.requireApprovalForEditors !== false,
-          requireApprovalForHomepageDesign: Boolean(policiesRaw.requireApprovalForHomepageDesign),
+          matchReminderMinutes:
+            typeof calendarRaw.matchReminderMinutes === 'number'
+              ? calendarRaw.matchReminderMinutes
+              : DEFAULT_CALENDAR_SETTINGS.matchReminderMinutes,
+          trainingReminderMinutes:
+            typeof calendarRaw.trainingReminderMinutes === 'number'
+              ? calendarRaw.trainingReminderMinutes
+              : DEFAULT_CALENDAR_SETTINGS.trainingReminderMinutes,
+          meetingReminderMinutes:
+            typeof calendarRaw.meetingReminderMinutes === 'number'
+              ? calendarRaw.meetingReminderMinutes
+              : DEFAULT_CALENDAR_SETTINGS.meetingReminderMinutes,
+          tournamentReminderMinutes:
+            typeof calendarRaw.tournamentReminderMinutes === 'number'
+              ? calendarRaw.tournamentReminderMinutes
+              : DEFAULT_CALENDAR_SETTINGS.tournamentReminderMinutes,
+          specialEventReminderMinutes:
+            typeof calendarRaw.specialEventReminderMinutes === 'number'
+              ? calendarRaw.specialEventReminderMinutes
+              : DEFAULT_CALENDAR_SETTINGS.specialEventReminderMinutes,
         }
-      : DEFAULT_CLUB_SETTINGS.approvalPolicies,
+      : DEFAULT_CALENDAR_SETTINGS,
     updatedBy: data.updatedBy ? String(data.updatedBy) : undefined,
     updatedAt: data.updatedAt ? timestampToIso(data.updatedAt) : undefined,
   };
@@ -195,6 +265,14 @@ function buildSettingsPayload(
 
   assignOptionalString('heroMediaId', input.heroMediaId, 128);
   assignOptionalString('logoMediaId', input.logoMediaId, 128);
+  if (input.altLogoMediaIds && input.altLogoMediaIds.length > 0) {
+    payload.altLogoMediaIds = input.altLogoMediaIds
+      .map((id) => clampString(id, 128))
+      .filter(Boolean)
+      .slice(0, 6);
+  } else if (isUpdate) {
+    payload.altLogoMediaIds = deleteField();
+  }
   assignOptionalString('heroDescription', input.heroDescription, 500);
   assignOptionalString('heroPrimaryCtaLabel', input.heroPrimaryCtaLabel, 60);
   assignOptionalString('heroSecondaryCtaLabel', input.heroSecondaryCtaLabel, 60);
@@ -233,10 +311,45 @@ function buildSettingsPayload(
     payload.navigationLabels = cleanNav;
   }
   if (input.approvalPolicies) {
+    const p = input.approvalPolicies;
     payload.approvalPolicies = {
-      requireApprovalForEditors: Boolean(input.approvalPolicies.requireApprovalForEditors),
-      requireApprovalForHomepageDesign: Boolean(
-        input.approvalPolicies.requireApprovalForHomepageDesign,
+      requireApprovalForEditors: Boolean(p.requireApprovalForEditors),
+      requireApprovalForHomepageDesign: Boolean(p.requireApprovalForHomepageDesign),
+      requireApprovalForFixtures: p.requireApprovalForFixtures ?? Boolean(p.requireApprovalForEditors),
+      requireApprovalForPlayers: p.requireApprovalForPlayers ?? Boolean(p.requireApprovalForEditors),
+      requireApprovalForTrophies: p.requireApprovalForTrophies ?? Boolean(p.requireApprovalForEditors),
+      requireApprovalForHistory: p.requireApprovalForHistory ?? Boolean(p.requireApprovalForEditors),
+      requireApprovalForNews: p.requireApprovalForNews ?? Boolean(p.requireApprovalForEditors),
+      requireApprovalForMedia: p.requireApprovalForMedia ?? Boolean(p.requireApprovalForEditors),
+      requireApprovalForCalendar: p.requireApprovalForCalendar ?? Boolean(p.requireApprovalForEditors),
+    };
+  }
+  if (input.calendarSettings) {
+    const c = input.calendarSettings;
+    const clampMins = (val: number | undefined, fallback: number) =>
+      typeof val === 'number' && !Number.isNaN(val)
+        ? Math.min(43200, Math.max(0, Math.round(val)))
+        : fallback;
+    payload.calendarSettings = {
+      matchReminderMinutes: clampMins(
+        c.matchReminderMinutes,
+        DEFAULT_CALENDAR_SETTINGS.matchReminderMinutes,
+      ),
+      trainingReminderMinutes: clampMins(
+        c.trainingReminderMinutes,
+        DEFAULT_CALENDAR_SETTINGS.trainingReminderMinutes,
+      ),
+      meetingReminderMinutes: clampMins(
+        c.meetingReminderMinutes,
+        DEFAULT_CALENDAR_SETTINGS.meetingReminderMinutes,
+      ),
+      tournamentReminderMinutes: clampMins(
+        c.tournamentReminderMinutes,
+        DEFAULT_CALENDAR_SETTINGS.tournamentReminderMinutes,
+      ),
+      specialEventReminderMinutes: clampMins(
+        c.specialEventReminderMinutes,
+        DEFAULT_CALENDAR_SETTINGS.specialEventReminderMinutes,
       ),
     };
   }

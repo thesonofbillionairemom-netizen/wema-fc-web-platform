@@ -10,11 +10,14 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import {
+  CalendarEventRecord,
   ClubSettingsRecord,
+  CoachStaffRecord,
   CropAspect,
   FixtureRecord,
   HallOfFameEntry,
@@ -26,17 +29,23 @@ import {
   NewsArticleRecord,
   PlayerRecord,
   PublicationStatus,
+  SeasonArchiveRecord,
   TrophyRecord,
 } from '@/src/types/club';
+import { ApprovalPoliciesConfig, requiresApprovalForCategory } from '@/src/types/rbac';
 import {
+  authorizeStorageAction,
   computeMediaUsage,
   createMediaAsset,
+  deleteMediaAssetWithStorageCleanup,
   fetchMediaVersions,
   isValidMediaUrl,
   replaceMediaAssetImage,
+  resolveMediaStorageFolder,
   restoreMediaVersion,
   startMediaFileUpload,
   updateMediaAsset,
+  uploadAndCreateMediaAsset,
   UploadController,
 } from '@/src/services/mediaService';
 import { assignMediaToClubSlot } from '@/src/services/clubSettingsService';
@@ -45,13 +54,18 @@ import type { StorageDiagnosticResult } from '@/src/lib/firebase';
 interface MediaManagerPanelProps {
   actorUid: string;
   actorEmail: string;
+  isSuperAdmin?: boolean;
   canPublish: boolean;
   canAssignSlots?: boolean;
+  approvalPolicies?: ApprovalPoliciesConfig;
   storageDiag?: StorageDiagnosticResult | null;
   mediaList: MediaAsset[];
   settings: ClubSettingsRecord;
   trophies: TrophyRecord[];
   players: PlayerRecord[];
+  coaches?: CoachStaffRecord[];
+  seasonArchives?: SeasonArchiveRecord[];
+  calendarEvents?: CalendarEventRecord[];
   hallOfFame: HallOfFameEntry[];
   history: HistoryMilestoneRecord[];
   fixtures: FixtureRecord[];
@@ -64,22 +78,35 @@ const CROP_ASPECTS: CropAspect[] = ['16:9', '4:3', '1:1', '3:4'];
 export function MediaManagerPanel({
   actorUid,
   actorEmail,
+  isSuperAdmin = false,
   canPublish,
   canAssignSlots,
+  approvalPolicies,
   storageDiag,
   mediaList,
   settings,
   trophies,
   players,
+  coaches = [],
+  seasonArchives = [],
+  calendarEvents = [],
   hallOfFame,
   history,
   fixtures,
   news,
   onRefresh,
 }: MediaManagerPanelProps) {
-  const allowAssignSlots = canAssignSlots ?? canPublish;
+  const canPublishMedia = !requiresApprovalForCategory(
+    approvalPolicies,
+    'media',
+    isSuperAdmin,
+    canPublish,
+  );
+  const allowAssignSlots = canAssignSlots ?? canPublishMedia;
   const [filterCategory, setFilterCategory] = useState<string>('All');
   const [filterStatus, setFilterStatus] = useState<string>('All');
+  const [filterSeason, setFilterSeason] = useState<string>('All');
+  const [filterCompetition, setFilterCompetition] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Form / Upload State
@@ -91,28 +118,41 @@ export function MediaManagerPanel({
   const [altText, setAltText] = useState('');
   const [caption, setCaption] = useState('');
   const [photoDate, setPhotoDate] = useState('');
+  const [seasonYear, setSeasonYear] = useState('2026');
+  const [competitionName, setCompetitionName] = useState('');
+  const [mediaKind, setMediaKind] = useState<'photo' | 'video'>('photo');
   const [description, setDescription] = useState('');
   const [focalX, setFocalX] = useState(50);
   const [focalY, setFocalY] = useState(35);
   const [cropAspect, setCropAspect] = useState<CropAspect>('16:9');
-  const [status, setStatus] = useState<PublicationStatus>(canPublish ? 'published' : 'pending_review');
+  const [status, setStatus] = useState<PublicationStatus>(
+    canPublishMedia ? 'published' : 'pending_review',
+  );
   const [consentVerified, setConsentVerified] = useState(true);
   const [minorConsentConfirmed, setMinorConsentConfirmed] = useState(false);
   const [consentNotes, setConsentNotes] = useState('');
 
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
+  const [draggingSingle, setDraggingSingle] = useState(false);
+  const [draggingBatch, setDraggingBatch] = useState(false);
+  const [batchUploading, setBatchUploading] = useState(false);
+  const [batchCategory, setBatchCategory] = useState<MediaCategory>('Supporters and community');
+  const [batchProgressText, setBatchProgressText] = useState<string | null>(null);
   const uploadCtrlRef = useRef<UploadController | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // Version / Replacement Modal State
+  // Version / Replacement / Delete Modal State
   const [replacingMedia, setReplacingMedia] = useState<MediaAsset | null>(null);
   const [replacementUrl, setReplacementUrl] = useState('');
   const [replacementStoragePath, setReplacementStoragePath] = useState('');
   const [replacementAltText, setReplacementAltText] = useState('');
   const [replacementLocalPreview, setReplacementLocalPreview] = useState<string | null>(null);
+  const [draggingReplace, setDraggingReplace] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [versionsForId, setVersionsForId] = useState<string | null>(null);
   const [versions, setVersions] = useState<MediaVersionRecord[]>([]);
   const [loadingVersions, setLoadingVersions] = useState(false);
@@ -126,11 +166,14 @@ export function MediaManagerPanel({
     setAltText('');
     setCaption('');
     setPhotoDate('');
+    setSeasonYear('2026');
+    setCompetitionName('');
+    setMediaKind('photo');
     setDescription('');
     setFocalX(50);
     setFocalY(35);
     setCropAspect('16:9');
-    setStatus(canPublish ? 'published' : 'pending_review');
+    setStatus(canPublishMedia ? 'published' : 'pending_review');
     setConsentVerified(true);
     setMinorConsentConfirmed(false);
     setConsentNotes('');
@@ -154,25 +197,30 @@ export function MediaManagerPanel({
       }
     }
 
+    const targetCategory = isReplacement && replacingMedia ? replacingMedia.category : category;
+    const targetFolder = resolveMediaStorageFolder(targetCategory);
+
     setUploadProgress(0);
     const initialVisibility =
       isReplacement && replacingMedia
         ? replacingMedia.status === 'published'
           ? 'public'
           : 'private'
-        : canPublish && status === 'published'
+        : canPublishMedia && status === 'published'
           ? 'public'
           : 'private';
-    const ctrl = startMediaFileUpload(
-      file,
-      isReplacement && replacingMedia ? replacingMedia.category : category,
-      actorUid,
-      (pct) => setUploadProgress(pct),
-      initialVisibility,
-    );
-    uploadCtrlRef.current = ctrl;
 
     try {
+      await authorizeStorageAction(isReplacement ? 'replace' : 'upload', targetFolder);
+      const ctrl = startMediaFileUpload(
+        file,
+        targetCategory,
+        actorUid,
+        (pct) => setUploadProgress(pct),
+        initialVisibility,
+        targetFolder,
+      );
+      uploadCtrlRef.current = ctrl;
       const result = await ctrl.promise;
       if (isReplacement) {
         setReplacementUrl(result.url);
@@ -181,7 +229,10 @@ export function MediaManagerPanel({
         setUrl(result.url);
         setStoragePath(result.storagePath);
       }
-      setFeedback({ type: 'ok', text: 'Image uploaded to Firebase Storage. Inspect preview and publish.' });
+      setFeedback({
+        type: 'ok',
+        text: 'Image uploaded to Firebase Storage. Review preview below and save or publish.',
+      });
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -193,6 +244,44 @@ export function MediaManagerPanel({
     }
   };
 
+  const handleBatchGalleryUpload = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0 || batchUploading) return;
+    const files = Array.from(fileList).slice(0, 15);
+    setBatchUploading(true);
+    setFeedback(null);
+    let successCount = 0;
+
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        setBatchProgressText(`Uploading photo ${i + 1} of ${files.length}: ${file.name}`);
+        await uploadAndCreateMediaAsset({
+          file,
+          actorUid,
+          actorEmail,
+          canPublish: canPublishMedia,
+          category: batchCategory,
+          assignedSection: 'Media Centre Gallery',
+        });
+        successCount += 1;
+      }
+      await onRefresh();
+      setFeedback({
+        type: 'ok',
+        text: `Uploaded ${successCount} gallery ${successCount === 1 ? 'image' : 'images'} to "${batchCategory}".`,
+      });
+    } catch (err) {
+      if (successCount > 0) await onRefresh();
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Batch gallery upload interrupted.',
+      });
+    } finally {
+      setBatchUploading(false);
+      setBatchProgressText(null);
+    }
+  };
+
   const handleSaveMedia = async (event: React.FormEvent) => {
     event.preventDefault();
     setFeedback(null);
@@ -200,7 +289,7 @@ export function MediaManagerPanel({
     if (!isValidMediaUrl(url)) {
       setFeedback({
         type: 'err',
-        text: 'Upload an image file or provide a valid HTTPS URL (or /assets/... path) first.',
+        text: 'Please upload an image file from your device before saving.',
       });
       return;
     }
@@ -215,7 +304,7 @@ export function MediaManagerPanel({
         await updateMediaAsset(
           actorUid,
           actorEmail,
-          canPublish,
+          canPublishMedia,
           editingId,
           {
             title,
@@ -224,6 +313,9 @@ export function MediaManagerPanel({
             altText,
             caption,
             photoDate,
+            seasonYear,
+            competitionName,
+            mediaKind,
             description,
             focalX,
             focalY,
@@ -237,7 +329,7 @@ export function MediaManagerPanel({
         );
         setFeedback({ type: 'ok', text: `Updated "${title}" successfully.` });
       } else {
-        await createMediaAsset(actorUid, actorEmail, canPublish, {
+        await createMediaAsset(actorUid, actorEmail, canPublishMedia, {
           title,
           category,
           storagePath: storagePath || undefined,
@@ -245,6 +337,9 @@ export function MediaManagerPanel({
           altText,
           caption,
           photoDate,
+          seasonYear,
+          competitionName,
+          mediaKind,
           description,
           focalX,
           focalY,
@@ -274,6 +369,9 @@ export function MediaManagerPanel({
     setAltText(item.altText);
     setCaption(item.caption || '');
     setPhotoDate(item.photoDate || '');
+    setSeasonYear(item.seasonYear || '2026');
+    setCompetitionName(item.competitionName || '');
+    setMediaKind(item.mediaKind || 'photo');
     setDescription(item.description || '');
     setFocalX(item.focalX);
     setFocalY(item.focalY);
@@ -292,7 +390,7 @@ export function MediaManagerPanel({
     if (!isValidMediaUrl(replacementUrl)) {
       setFeedback({
         type: 'err',
-        text: 'Please wait for file upload to finish or enter a valid HTTPS URL (or /path) before publishing.',
+        text: 'Select and upload a replacement image file first before publishing.',
       });
       return;
     }
@@ -351,8 +449,8 @@ export function MediaManagerPanel({
     setFeedback(null);
     try {
       await assignMediaToClubSlot(actorUid, actorEmail, slot, item.id);
-      if (item.status !== 'published' && canPublish) {
-        await updateMediaAsset(actorUid, actorEmail, canPublish, item.id, { status: 'published' });
+      if (item.status !== 'published' && canPublishMedia) {
+        await updateMediaAsset(actorUid, actorEmail, canPublishMedia, item.id, { status: 'published' });
       }
       setFeedback({
         type: 'ok',
@@ -375,7 +473,7 @@ export function MediaManagerPanel({
       await updateMediaAsset(
         actorUid,
         actorEmail,
-        canPublish,
+        canPublishMedia,
         item.id,
         { status: nextStatus },
         item.storagePath,
@@ -390,18 +488,60 @@ export function MediaManagerPanel({
     }
   };
 
+  const handleDeleteImage = async (item: MediaAsset) => {
+    setDeletingId(item.id);
+    setFeedback(null);
+    try {
+      await deleteMediaAssetWithStorageCleanup({
+        media: item,
+        actorUid,
+        actorEmail,
+        canPublish: canPublishMedia,
+        deleteFromStorage: true,
+      });
+      setConfirmDeleteId(null);
+      setFeedback({
+        type: 'ok',
+        text: `Deleted image file and archived "${item.title}" safely.`,
+      });
+      await onRefresh();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Unable to delete image.',
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const seasonOptions = useMemo(() => {
+    return Array.from(new Set(mediaList.map((m) => m.seasonYear).filter(Boolean) as string[])).sort(
+      (a, b) => b.localeCompare(a),
+    );
+  }, [mediaList]);
+
+  const competitionOptions = useMemo(() => {
+    return Array.from(
+      new Set(mediaList.map((m) => m.competitionName).filter(Boolean) as string[]),
+    ).sort();
+  }, [mediaList]);
+
   const filteredMedia = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return mediaList.filter((item) => {
       if (filterCategory !== 'All' && item.category !== filterCategory) return false;
       if (filterStatus !== 'All' && item.status !== filterStatus) return false;
+      if (filterSeason !== 'All' && item.seasonYear !== filterSeason) return false;
+      if (filterCompetition !== 'All' && item.competitionName !== filterCompetition) return false;
       if (q) {
-        const hay = `${item.title} ${item.caption || ''} ${item.altText} ${item.category}`.toLowerCase();
+        const hay =
+          `${item.title} ${item.caption || ''} ${item.altText} ${item.category} ${item.seasonYear || ''} ${item.competitionName || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [mediaList, filterCategory, filterStatus, searchQuery]);
+  }, [mediaList, filterCategory, filterStatus, filterSeason, filterCompetition, searchQuery]);
 
   const previewSrc = url || localPreviewUrl;
 
@@ -489,27 +629,48 @@ export function MediaManagerPanel({
               </div>
             </div>
 
-            {/* File Upload + Direct HTTPS URL */}
+            {/* Direct Device Upload Dropzone (Zero Manual URLs) */}
             {!editingId && (
-              <div className="rounded-lg border border-dashed border-slate-300 bg-[#F8FAFC] p-4">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDraggingSingle(true);
+                }}
+                onDragLeave={() => setDraggingSingle(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDraggingSingle(false);
+                  void handleFileChange(e.dataTransfer.files?.[0], false);
+                }}
+                className={`rounded-xl border-2 border-dashed p-4 transition-colors ${
+                  draggingSingle
+                    ? 'border-[#C89B3C] bg-amber-50/70'
+                    : 'border-slate-300 bg-[#F8FAFC]'
+                }`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="font-sans text-xs font-semibold text-[#0B162C]">
-                      Upload Image File (JPG, PNG, WebP, AVIF · Max 5 MB)
+                      Upload Photograph from Phone, Tablet, or Computer *
                     </p>
                     <p className="mt-0.5 font-sans text-xs text-slate-500">
-                      Preserves authentic club photography without altering faces or kits.
+                      Drag &amp; drop or choose JPG, PNG, WebP, or AVIF (max 5 MB) · Folder:{' '}
+                      {resolveMediaStorageFolder(category)}/
                     </p>
                   </div>
 
-                  <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-sm font-semibold text-white hover:bg-[#132240]">
+                  <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-sm font-semibold text-white hover:bg-[#132240]">
                     <Upload className="h-4 w-4 text-[#C89B3C]" aria-hidden="true" />
-                    <span>Select Photo</span>
+                    <span>{url ? 'Upload Different Photo' : 'Select Photo'}</span>
                     <input
                       type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      accept="image/jpeg,image/png,image/webp,image/avif,.jpg,.jpeg,.png,.webp,.avif"
                       className="sr-only"
-                      onChange={(e) => void handleFileChange(e.target.files?.[0], false)}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        void handleFileChange(file, false);
+                      }}
                     />
                   </label>
                 </div>
@@ -544,22 +705,17 @@ export function MediaManagerPanel({
                     </div>
                   </div>
                 )}
+
+                {url && uploadProgress === null && (
+                  <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 font-sans text-xs text-emerald-900">
+                    <span className="truncate font-semibold">
+                      Uploaded ready: {storagePath || title || 'Club image attached'}
+                    </span>
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                  </div>
+                )}
               </div>
             )}
-
-            <div>
-              <label className="block font-sans text-xs font-semibold text-slate-700">
-                Image URL * (Auto-filled on upload, HTTPS URL, or /assets/... path)
-              </label>
-              <input
-                type="text"
-                required
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://... or /wema-fc-crest-transparent.png"
-                className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm focus:border-[#0B162C] focus:outline-none"
-              />
-            </div>
 
             <div>
               <label className="block font-sans text-xs font-semibold text-slate-700">
@@ -600,6 +756,46 @@ export function MediaManagerPanel({
                   placeholder="e.g. 2010 or March 2026"
                   className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm focus:border-[#0B162C] focus:outline-none"
                 />
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <label className="block font-sans text-xs font-semibold text-slate-700">
+                  Season Year Tag
+                </label>
+                <input
+                  type="text"
+                  value={seasonYear}
+                  onChange={(e) => setSeasonYear(e.target.value)}
+                  placeholder="e.g. 2026 or 2010"
+                  className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                />
+              </div>
+              <div>
+                <label className="block font-sans text-xs font-semibold text-slate-700">
+                  Competition / Event Tag
+                </label>
+                <input
+                  type="text"
+                  value={competitionName}
+                  onChange={(e) => setCompetitionName(e.target.value)}
+                  placeholder="e.g. County Cup, Friendly"
+                  className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
+                />
+              </div>
+              <div>
+                <label className="block font-sans text-xs font-semibold text-slate-700">
+                  Media Format
+                </label>
+                <select
+                  value={mediaKind}
+                  onChange={(e) => setMediaKind(e.target.value === 'video' ? 'video' : 'photo')}
+                  className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
+                >
+                  <option value="photo">Photograph</option>
+                  <option value="video">Video Highlight / Thumbnail</option>
+                </select>
               </div>
             </div>
 
@@ -660,12 +856,12 @@ export function MediaManagerPanel({
                 >
                   <option value="draft">Draft (Internal only)</option>
                   <option value="pending_review">Pending Review</option>
-                  {canPublish && <option value="published">Published (Live on Website)</option>}
-                  {canPublish && <option value="archived">Archived (Hidden / Taken Down)</option>}
+                  {canPublishMedia && <option value="published">Published (Live on Website)</option>}
+                  {canPublishMedia && <option value="archived">Archived (Hidden / Taken Down)</option>}
                 </select>
-                {!canPublish && (
+                {!canPublishMedia && (
                   <p className="font-sans text-xs text-amber-700">
-                    Content Editors submit photos for Club Admin review before going live.
+                    Submissions require approval before publishing live per current club policy.
                   </p>
                 )}
               </div>
@@ -721,7 +917,7 @@ export function MediaManagerPanel({
                   <div className="flex h-full flex-col items-center justify-center p-6 text-center text-slate-300">
                     <ImageIcon className="h-8 w-8 text-[#C89B3C]" aria-hidden="true" />
                     <p className="mt-2 font-sans text-xs">
-                      Select an image file or paste an HTTPS URL to preview crop &amp; focal point.
+                      Select or drop an image file to preview crop &amp; focal point.
                     </p>
                   </div>
                 )}
@@ -785,7 +981,7 @@ export function MediaManagerPanel({
 
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || !isValidMediaUrl(url)}
               className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#0B162C] px-6 py-3 font-sans text-sm font-semibold text-white transition-colors hover:bg-[#132240] disabled:opacity-60"
             >
               <CheckCircle2 className="h-4 w-4 text-[#C89B3C]" aria-hidden="true" />
@@ -800,6 +996,78 @@ export function MediaManagerPanel({
           </div>
         </div>
       </form>
+
+      {/* Batch Multi-Image Gallery Upload Section */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDraggingBatch(true);
+        }}
+        onDragLeave={() => setDraggingBatch(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDraggingBatch(false);
+          void handleBatchGalleryUpload(e.dataTransfer.files);
+        }}
+        className={`rounded-xl border-2 border-dashed p-6 transition-colors ${
+          draggingBatch ? 'border-[#C89B3C] bg-amber-50/70' : 'border-slate-300 bg-white'
+        }`}
+      >
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <p className="font-sans text-xs font-semibold tracking-wider text-[#9A7220] uppercase">
+              Bulk Media Centre Upload
+            </p>
+            <h3 className="type-card-title mt-1 uppercase text-[#0B162C]">
+              Quick Batch Gallery Upload (Coaches, Supporters, Matches &amp; Sponsors)
+            </h3>
+            <p className="mt-1 font-sans text-xs text-slate-600">
+              Select multiple photographs at once from your phone or computer to populate any
+              gallery or club section without typing URLs.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              value={batchCategory}
+              onChange={(e) => setBatchCategory(e.target.value as MediaCategory)}
+              className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 font-sans text-sm"
+            >
+              {MEDIA_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat} ({resolveMediaStorageFolder(cat)}/)
+                </option>
+              ))}
+            </select>
+
+            <label
+              className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-sm font-semibold text-white hover:bg-[#132240] ${
+                batchUploading ? 'pointer-events-none opacity-60' : ''
+              }`}
+            >
+              <Upload className="h-4 w-4 text-[#C89B3C]" aria-hidden="true" />
+              <span>{batchUploading ? 'Uploading Batch...' : 'Upload Multiple Photos'}</span>
+              <input
+                type="file"
+                multiple
+                disabled={batchUploading}
+                accept="image/jpeg,image/png,image/webp,image/avif,.jpg,.jpeg,.png,.webp,.avif"
+                className="sr-only"
+                onChange={(e) => {
+                  void handleBatchGalleryUpload(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
+        </div>
+
+        {batchProgressText && (
+          <p className="mt-3 rounded-lg border border-[#C89B3C]/40 bg-[#0B162C] px-3.5 py-2.5 font-sans text-xs font-semibold text-[#C89B3C]">
+            {batchProgressText}
+          </p>
+        )}
+      </div>
 
       {/* Replacement Modal With Pre-Publish Live Preview */}
       {replacingMedia && (
@@ -900,42 +1168,69 @@ export function MediaManagerPanel({
                   )
                 ) : (
                   <div className="flex aspect-video items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white px-4 text-center font-sans text-xs text-slate-500">
-                    Upload a file or paste an image URL below to preview before publishing.
+                    Upload a replacement image below to inspect before publishing.
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-lg border border-[#0B162C] px-4 py-2 font-sans text-sm font-semibold text-[#0B162C] hover:bg-slate-50">
-                <Upload className="h-4 w-4" aria-hidden="true" />
-                <span>Upload Replacement Image</span>
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDraggingReplace(true);
+              }}
+              onDragLeave={() => setDraggingReplace(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDraggingReplace(false);
+                void handleFileChange(e.dataTransfer.files?.[0], true);
+              }}
+              className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-dashed p-4 transition-colors ${
+                draggingReplace ? 'border-[#C89B3C] bg-amber-50/70' : 'border-slate-300 bg-[#F8FAFC]'
+              }`}
+            >
+              <div>
+                <p className="font-sans text-xs font-semibold text-[#0B162C]">
+                  Upload Replacement Photograph (JPG, PNG, WebP, AVIF · Max 5 MB)
+                </p>
+                <p className="mt-0.5 font-sans text-[11px] text-slate-500">
+                  Target folder: {resolveMediaStorageFolder(replacingMedia.category)}/
+                </p>
+              </div>
+              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-sm font-semibold text-white hover:bg-[#132240]">
+                <Upload className="h-4 w-4 text-[#C89B3C]" aria-hidden="true" />
+                <span>Select Replacement Photo</span>
                 <input
                   type="file"
-                  accept="image/jpeg,image/png,image/webp,image/avif"
+                  accept="image/jpeg,image/png,image/webp,image/avif,.jpg,.jpeg,.png,.webp,.avif"
                   className="sr-only"
-                  onChange={(e) => void handleFileChange(e.target.files?.[0], true)}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    void handleFileChange(file, true);
+                  }}
                 />
               </label>
               {uploadProgress !== null && (
-                <span className="font-sans text-xs font-semibold text-[#9A7220]">
-                  Uploading... {uploadProgress}%
-                </span>
+                <div className="w-full space-y-1.5">
+                  <div className="flex items-center justify-between font-sans text-xs font-semibold text-[#9A7220]">
+                    <span>Uploading replacement... {uploadProgress}%</span>
+                    <button
+                      type="button"
+                      onClick={() => uploadCtrlRef.current?.cancel()}
+                      className="text-red-700 hover:underline"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+                    <div
+                      className="h-full bg-[#C89B3C]"
+                      style={{ width: `${uploadProgress}%` }}
+                    />
+                  </div>
+                </div>
               )}
-            </div>
-
-            <div>
-              <label className="block font-sans text-xs font-semibold text-slate-700">
-                New Image URL *
-              </label>
-              <input
-                type="text"
-                required
-                value={replacementUrl}
-                onChange={(e) => setReplacementUrl(e.target.value)}
-                placeholder="https://... or /wema-fc-crest-transparent.png"
-                className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 font-sans text-sm"
-              />
             </div>
 
             <div>
@@ -1007,6 +1302,30 @@ export function MediaManagerPanel({
               ))}
             </select>
             <select
+              value={filterSeason}
+              onChange={(e) => setFilterSeason(e.target.value)}
+              className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-sans text-sm"
+            >
+              <option value="All">All Seasons</option>
+              {seasonOptions.map((s) => (
+                <option key={s} value={s}>
+                  Season {s}
+                </option>
+              ))}
+            </select>
+            <select
+              value={filterCompetition}
+              onChange={(e) => setFilterCompetition(e.target.value)}
+              className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-sans text-sm"
+            >
+              <option value="All">All Competitions</option>
+              {competitionOptions.map((comp) => (
+                <option key={comp} value={comp}>
+                  {comp}
+                </option>
+              ))}
+            </select>
+            <select
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
               className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-sans text-sm"
@@ -1014,6 +1333,7 @@ export function MediaManagerPanel({
               <option value="All">All Statuses</option>
               <option value="published">Published</option>
               <option value="pending_review">Pending Review</option>
+              <option value="under_review">Under Review</option>
               <option value="draft">Draft</option>
               <option value="archived">Archived</option>
             </select>
@@ -1032,10 +1352,13 @@ export function MediaManagerPanel({
                 settings,
                 trophies,
                 players,
+                coaches,
+                seasonArchives,
                 hallOfFame,
                 history,
                 fixtures,
                 news,
+                calendarEvents,
               });
               const isHero = settings.heroMediaId === item.id;
               const isLogo = settings.logoMediaId === item.id;
@@ -1092,6 +1415,18 @@ export function MediaManagerPanel({
                       {item.caption && (
                         <p className="font-sans text-xs text-slate-600">{item.caption}</p>
                       )}
+                      {(item.seasonYear || item.competitionName) && (
+                        <p className="font-sans text-[11px] font-medium text-slate-500">
+                          {item.seasonYear ? `Season ${item.seasonYear}` : ''}
+                          {item.seasonYear && item.competitionName ? ' · ' : ''}
+                          {item.competitionName || ''}
+                        </p>
+                      )}
+                      {item.reviewNotes && (
+                        <p className="rounded border border-amber-300 bg-amber-50 px-2.5 py-1.5 font-sans text-[11px] text-amber-950">
+                          <strong>Reviewer Note:</strong> {item.reviewNotes}
+                        </p>
+                      )}
 
                       {/* Consent Badge */}
                       <div className="flex flex-wrap items-center gap-2 font-sans text-xs">
@@ -1131,9 +1466,9 @@ export function MediaManagerPanel({
                         Edit / Frame
                       </button>
 
-                      {(canPublish || allowAssignSlots) && (
+                      {(canPublishMedia || allowAssignSlots) && (
                         <>
-                          {canPublish &&
+                          {canPublishMedia &&
                             (item.category !== 'Club identity and logo' || allowAssignSlots) && (
                               <button
                                 type="button"
@@ -1180,10 +1515,10 @@ export function MediaManagerPanel({
                             <button
                               type="button"
                               onClick={() => void handleStatusChange(item, 'archived')}
-                              className="inline-flex min-h-[38px] items-center gap-1 rounded-md border border-red-200 px-3 py-1 font-sans text-xs font-semibold text-red-700 hover:bg-red-50"
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-md border border-slate-300 px-3 py-1 font-sans text-xs font-semibold text-slate-700 hover:border-[#0B162C]"
                             >
                               <Archive className="h-3 w-3" aria-hidden="true" />
-                              <span>Archive / Take Down</span>
+                              <span>Archive</span>
                             </button>
                           ) : (
                             <button
@@ -1193,6 +1528,17 @@ export function MediaManagerPanel({
                             >
                               <RotateCcw className="h-3 w-3" aria-hidden="true" />
                               <span>Restore &amp; Publish</span>
+                            </button>
+                          )}
+
+                          {item.storagePath && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(item.id)}
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-md border border-red-200 px-3 py-1 font-sans text-xs font-semibold text-red-700 hover:bg-red-50"
+                            >
+                              <Trash2 className="h-3 w-3" aria-hidden="true" />
+                              <span>Delete File</span>
                             </button>
                           )}
                         </>
@@ -1207,6 +1553,34 @@ export function MediaManagerPanel({
                         <span>Versions</span>
                       </button>
                     </div>
+
+                    {confirmDeleteId === item.id && (
+                      <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 font-sans text-xs">
+                        <p className="font-semibold text-red-900">
+                          Delete uploaded file from Firebase Storage and archive "{item.title}"?
+                          {usage.length > 0 &&
+                            ` Currently linked in ${usage.length} section(s): ${usage.map((u) => u.section).join(', ')}.`}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={deletingId === item.id}
+                            onClick={() => void handleDeleteImage(item)}
+                            className="min-h-[36px] rounded bg-red-700 px-3 py-1 font-semibold text-white hover:bg-red-800"
+                          >
+                            {deletingId === item.id ? 'Deleting...' : 'Confirm Delete'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingId === item.id}
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="min-h-[36px] rounded border border-slate-300 bg-white px-3 py-1 font-semibold text-slate-700"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {versionsForId === item.id && (
                       <div className="mt-2 rounded-lg border border-slate-200 bg-[#F8FAFC] p-3 font-sans text-xs">

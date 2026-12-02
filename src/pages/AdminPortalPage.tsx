@@ -3,6 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Award,
+  Bell,
+  Calendar,
   CheckCircle2,
   ClipboardCheck,
   Crown,
@@ -34,15 +36,19 @@ import {
 } from '@/src/lib/firebase';
 import {
   AuditLogRecord,
+  CalendarEventRecord,
   ClubSettingsRecord,
+  CoachStaffRecord,
   ContactSubmissionRecord,
   FixtureRecord,
   HallOfFameEntry,
   HistoryMilestoneRecord,
+  INITIAL_2026_TROPHIES,
   LineupRecord,
   MediaAsset,
   NewsArticleRecord,
   PlayerRecord,
+  SeasonArchiveRecord,
   TrophyRecord,
 } from '@/src/types/club';
 import {
@@ -61,15 +67,19 @@ import {
   fetchAllMediaAdmin,
 } from '@/src/services/mediaService';
 import {
+  fetchAdminCoaches,
   fetchAdminFixtures,
   fetchAdminHallOfFame,
   fetchAdminHistoryMilestones,
   fetchAdminLineups,
   fetchAdminNews,
   fetchAdminPlayers,
+  fetchAdminSeasonArchives,
   fetchAdminTrophies,
   fetchContactSubmissionsAdmin,
 } from '@/src/services/contentService';
+import { fetchAdminCalendarEvents } from '@/src/services/calendarService';
+import { computeActiveReminders, getTodayDateKeyEAT } from '@/src/utils/calendarUtils';
 import {
   fetchAllAdminInvitations,
   fetchAllAdminRoles,
@@ -82,6 +92,7 @@ import { MediaManagerPanel } from '@/src/components/admin/MediaManagerPanel';
 import { ClubSettingsAndTrophiesPanel } from '@/src/components/admin/ClubSettingsAndTrophiesPanel';
 import { SquadAndLineupsPanel } from '@/src/components/admin/SquadAndLineupsPanel';
 import { HeritageAndMatchesPanel } from '@/src/components/admin/HeritageAndMatchesPanel';
+import { CalendarManagerPanel } from '@/src/components/admin/CalendarManagerPanel';
 import { GovernanceAndInboxPanel } from '@/src/components/admin/GovernanceAndInboxPanel';
 import { InterfaceEditorPanel } from '@/src/components/admin/InterfaceEditorPanel';
 import { ApprovalsPanel } from '@/src/components/admin/ApprovalsPanel';
@@ -90,6 +101,7 @@ import { SecurityAndBackupsPanel } from '@/src/components/admin/SecurityAndBacku
 
 type AdminTab =
   | 'overview'
+  | 'calendar'
   | 'media'
   | 'identity'
   | 'squad'
@@ -159,11 +171,14 @@ export default function AdminPortalPage() {
   const [mediaList, setMediaList] = useState<MediaAsset[]>([]);
   const [trophies, setTrophies] = useState<TrophyRecord[]>([]);
   const [players, setPlayers] = useState<PlayerRecord[]>([]);
+  const [coaches, setCoaches] = useState<CoachStaffRecord[]>([]);
   const [lineups, setLineups] = useState<LineupRecord[]>([]);
   const [hallOfFame, setHallOfFame] = useState<HallOfFameEntry[]>([]);
   const [history, setHistory] = useState<HistoryMilestoneRecord[]>([]);
+  const [seasonArchives, setSeasonArchives] = useState<SeasonArchiveRecord[]>([]);
   const [fixtures, setFixtures] = useState<FixtureRecord[]>([]);
   const [news, setNews] = useState<NewsArticleRecord[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEventRecord[]>([]);
   const [submissions, setSubmissions] = useState<ContactSubmissionRecord[]>([]);
   const [roles, setRoles] = useState<AdminRoleProfile[]>([]);
   const [invitations, setInvitations] = useState<AdminInvitationRecord[]>([]);
@@ -225,6 +240,15 @@ export default function AdminPortalPage() {
   const canApprove = isSuperAdmin || canPublish || hasPermission('approveChanges');
   const canViewAllAudit = isSuperAdmin || hasPermission('viewAuditLogs');
   const canManageInbox = isSuperAdmin || hasPermission('manageCommunity') || canApprove;
+  const canAccessCalendar =
+    isSuperAdmin ||
+    canApprove ||
+    hasPermission('manageCalendar') ||
+    hasPermission('manageFixtures') ||
+    hasPermission('managePlayers') ||
+    hasPermission('editHistory') ||
+    hasPermission('manageMedia') ||
+    hasPermission('publishNews');
   const canAccessInterface =
     hasPermission('editHomepage') ||
     hasPermission('changeAppearance') ||
@@ -245,11 +269,14 @@ export default function AdminPortalPage() {
         loadedMedia,
         loadedTrophies,
         loadedPlayers,
+        loadedCoaches,
         loadedLineups,
         loadedLegends,
         loadedHistory,
+        loadedSeasonArchives,
         loadedFixtures,
         loadedNews,
+        loadedCalendarEvents,
         loadedInbox,
         loadedRoles,
         loadedInvites,
@@ -263,14 +290,17 @@ export default function AdminPortalPage() {
         fetchAllMediaAdmin(uid, canApprove || hasPermission('manageMedia') || canRestore),
         fetchAdminTrophies(uid, canApprove || hasPermission('manageTrophies') || canRestore),
         fetchAdminPlayers(uid, canApprove || hasPermission('managePlayers') || canRestore),
+        fetchAdminCoaches(uid, canApprove || hasPermission('managePlayers') || canRestore),
         fetchAdminLineups(uid, canApprove || hasPermission('manageLineups') || canRestore),
         fetchAdminHallOfFame(uid, canApprove || hasPermission('manageLegends') || canRestore),
         fetchAdminHistoryMilestones(uid, canApprove || hasPermission('editHistory') || canRestore),
+        fetchAdminSeasonArchives(uid, canApprove || hasPermission('editHistory') || canRestore),
         fetchAdminFixtures(uid, canApprove || hasPermission('manageFixtures') || canRestore),
         fetchAdminNews(
           uid,
           canApprove || hasPermission('publishNews') || hasPermission('managePages') || canRestore,
         ),
+        fetchAdminCalendarEvents(),
         fetchContactSubmissionsAdmin(canManageInbox),
         canManageRoles ? fetchAllAdminRoles() : Promise.resolve([]),
         canManageRoles ? fetchAllAdminInvitations() : Promise.resolve([]),
@@ -326,11 +356,14 @@ export default function AdminPortalPage() {
       setMediaList(finalMedia);
       setTrophies(loadedTrophies);
       setPlayers(loadedPlayers);
+      setCoaches(loadedCoaches);
       setLineups(loadedLineups);
       setHallOfFame(loadedLegends);
       setHistory(loadedHistory);
+      setSeasonArchives(loadedSeasonArchives);
       setFixtures(loadedFixtures);
       setNews(loadedNews);
+      setCalendarEvents(loadedCalendarEvents);
       setSubmissions(loadedInbox);
       setRoles(loadedRoles);
       setInvitations(loadedInvites);
@@ -363,23 +396,31 @@ export default function AdminPortalPage() {
   }, [adminProfile, loadWorkspaceData]);
 
   const pendingApprovalsCount = useMemo(() => {
-    const reqCount = changeRequests.filter((r) => r.status === 'pending_review').length;
+    const reqCount = changeRequests.filter(
+      (r) => r.status === 'pending_review' || r.status === 'under_review',
+    ).length;
     const contentCount = [
       ...mediaList,
       ...trophies,
       ...players,
+      ...coaches,
+      ...seasonArchives,
+      ...calendarEvents,
       ...lineups,
       ...hallOfFame,
       ...history,
       ...fixtures,
       ...news,
-    ].filter((item) => item.status === 'pending_review').length;
+    ].filter((item) => item.status === 'pending_review' || item.status === 'under_review').length;
     return reqCount + contentCount;
   }, [
     changeRequests,
     mediaList,
     trophies,
     players,
+    coaches,
+    seasonArchives,
+    calendarEvents,
     lineups,
     hallOfFame,
     history,
@@ -387,11 +428,32 @@ export default function AdminPortalPage() {
     news,
   ]);
 
+  const todayKeyEAT = getTodayDateKeyEAT();
+  const activeReminders = useMemo(
+    () => computeActiveReminders(calendarEvents, fixtures, settings.calendarSettings),
+    [calendarEvents, fixtures, settings.calendarSettings],
+  );
+  const latestMediaUploads = useMemo(
+    () =>
+      mediaList
+        .filter((m) => m.status !== 'archived')
+        .slice()
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+        .slice(0, 4),
+    [mediaList],
+  );
+
   const navTabs = useMemo(() => {
     const list: { id: AdminTab; label: string; Icon: typeof LayoutDashboard }[] = [
       { id: 'overview', label: 'Overview', Icon: LayoutDashboard },
     ];
 
+    if (canAccessCalendar) {
+      const activeCalendarCount = calendarEvents.filter(
+        (e) => e.status !== 'archived' && !e.isCancelled,
+      ).length;
+      list.push({ id: 'calendar', label: `Calendar (${activeCalendarCount})`, Icon: Calendar });
+    }
     if (hasPermission('manageMedia')) {
       list.push({ id: 'media', label: `Media (${mediaList.length})`, Icon: ImageIcon });
     }
@@ -437,6 +499,8 @@ export default function AdminPortalPage() {
 
     return list;
   }, [
+    canAccessCalendar,
+    calendarEvents,
     hasPermission,
     mediaList.length,
     canAccessInterface,
@@ -988,55 +1052,159 @@ export default function AdminPortalPage() {
 
               {activeTab === 'overview' && (
                 <div className="space-y-6">
+                  {/* In-Dashboard Event Reminders & Alerts (EAT) */}
+                  {activeReminders.length > 0 && (
+                    <div className="rounded-xl border border-[#C89B3C] bg-[#0B162C] p-5 text-white">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 font-sans text-xs font-bold text-[#C89B3C] uppercase">
+                          <Bell className="h-4 w-4" aria-hidden="true" />
+                          <span>
+                            In-Dashboard Event Reminders ({activeReminders.length}) · Africa/Nairobi
+                            (EAT)
+                          </span>
+                        </div>
+                        {canAccessCalendar && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('calendar')}
+                            className="rounded-lg bg-[#C89B3C] px-3 py-1.5 font-sans text-xs font-bold text-[#0B162C]"
+                          >
+                            Open Official Club Calendar
+                          </button>
+                        )}
+                      </div>
+                      <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                        {activeReminders.slice(0, 6).map((alert) => {
+                          const hrs = Math.floor(alert.minutesRemaining / 60);
+                          const mins = alert.minutesRemaining % 60;
+                          const countdownLabel =
+                            hrs >= 24
+                              ? `In ${Math.round(hrs / 24)}d ${hrs % 24}h`
+                              : hrs > 0
+                                ? `In ${hrs}h ${mins}m`
+                                : `In ${mins}m`;
+                          return (
+                            <div
+                              key={alert.id}
+                              className="rounded-lg border border-white/15 bg-white/5 p-3 font-sans"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-bold text-[#C89B3C] uppercase">
+                                  {alert.category}
+                                </span>
+                                <span className="rounded bg-[#C89B3C]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#C89B3C]">
+                                  {countdownLabel}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-xs font-bold text-white">{alert.title}</p>
+                              <p className="mt-0.5 text-[11px] text-slate-300">
+                                {alert.startLabel} · {alert.venue}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* All 11 Official Club Governance & Operational KPIs */}
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     {[
                       {
-                        label: 'Uploaded Photographs',
-                        value: mediaList.length,
-                        tab: 'media' as AdminTab,
-                        allowed: hasPermission('manageMedia'),
-                      },
-                      {
-                        label: 'Trophy Records',
-                        value: trophies.length || 2,
-                        tab: 'identity' as AdminTab,
-                        allowed: hasPermission('manageBranding') || hasPermission('manageTrophies'),
-                      },
-                      {
-                        label: 'Squad Profiles',
-                        value: players.length,
+                        label: 'Total Registered Players',
+                        value: players.filter((p) => p.status !== 'archived').length,
+                        sub: 'Active + Former Registry',
                         tab: 'squad' as AdminTab,
                         allowed: hasPermission('managePlayers') || hasPermission('manageLineups'),
                       },
                       {
-                        label: 'Tactical Lineups',
-                        value: lineups.length,
+                        label: 'Current Squad',
+                        value: players.filter(
+                          (p) => p.status !== 'archived' && p.squadStatus !== 'Alumni',
+                        ).length,
+                        sub: 'Senior, Youth & Active Roster',
                         tab: 'squad' as AdminTab,
-                        allowed: hasPermission('manageLineups') || hasPermission('managePlayers'),
+                        allowed: hasPermission('managePlayers') || hasPermission('manageLineups'),
                       },
                       {
-                        label: 'History Milestones',
-                        value: history.length,
-                        tab: 'heritage' as AdminTab,
-                        allowed: hasPermission('editHistory'),
+                        label: 'Former Players',
+                        value: players.filter(
+                          (p) => p.status !== 'archived' && p.squadStatus === 'Alumni',
+                        ).length,
+                        sub: 'Club Alumni Directory',
+                        tab: 'squad' as AdminTab,
+                        allowed: hasPermission('managePlayers') || hasPermission('manageLineups'),
                       },
                       {
-                        label: 'Pending Approvals',
-                        value: pendingApprovalsCount,
-                        tab: 'approvals' as AdminTab,
-                        allowed: canApprove || canEditContent,
-                      },
-                      {
-                        label: 'Fixtures & Results',
-                        value: fixtures.length,
+                        label: 'Upcoming Matches',
+                        value: fixtures.filter(
+                          (f) => f.status !== 'archived' && f.matchState === 'scheduled',
+                        ).length,
+                        sub: 'Scheduled Fixtures',
                         tab: 'heritage' as AdminTab,
                         allowed: hasPermission('manageFixtures'),
                       },
                       {
-                        label: 'Unread Enquiries',
-                        value: canManageInbox ? newRequestsCount : 0,
-                        tab: 'governance' as AdminTab,
-                        allowed: canManageInbox,
+                        label: 'Recent Results',
+                        value: fixtures.filter(
+                          (f) => f.status !== 'archived' && f.matchState === 'completed',
+                        ).length,
+                        sub: 'Completed Official Matches',
+                        tab: 'heritage' as AdminTab,
+                        allowed: hasPermission('manageFixtures'),
+                      },
+                      {
+                        label: 'Total Trophies',
+                        value: (trophies.length ? trophies : INITIAL_2026_TROPHIES).filter(
+                          (t) => t.status !== 'archived',
+                        ).length,
+                        sub: 'Club Honours & 2026 Cabinet',
+                        tab: 'identity' as AdminTab,
+                        allowed: hasPermission('manageBranding') || hasPermission('manageTrophies'),
+                      },
+                      {
+                        label: 'Upcoming Events',
+                        value: calendarEvents.filter(
+                          (e) =>
+                            e.status !== 'archived' && !e.isCancelled && e.endDateKey >= todayKeyEAT,
+                        ).length,
+                        sub: 'Official Club Calendar (EAT)',
+                        tab: 'calendar' as AdminTab,
+                        allowed: canAccessCalendar,
+                      },
+                      {
+                        label: 'Pending Approvals',
+                        value: pendingApprovalsCount,
+                        sub: 'Awaiting Review / Corrections',
+                        tab: 'approvals' as AdminTab,
+                        allowed: canApprove || canEditContent,
+                      },
+                      {
+                        label: 'Active Administrators',
+                        value: canManageRoles
+                          ? roles.filter((r) => r.accountStatus === 'active').length
+                          : 1,
+                        sub: canManageRoles ? 'Verified Club Officials' : 'Current Verified Session',
+                        tab: 'admins' as AdminTab,
+                        allowed: canManageRoles,
+                      },
+                      {
+                        label: 'Recent Admin Activity',
+                        value: auditLogs.length,
+                        sub: 'Logged Governance Events',
+                        tab: 'security' as AdminTab,
+                        allowed:
+                          isSuperAdmin ||
+                          hasPermission('viewAuditLogs') ||
+                          hasPermission('exportData') ||
+                          hasPermission('restoreArchived'),
+                      },
+                      {
+                        label: 'Latest Media Uploads',
+                        value: mediaList.filter((m) => m.status !== 'archived').length,
+                        sub: `Unread Inbox: ${canManageInbox ? newRequestsCount : 0}`,
+                        tab: 'media' as AdminTab,
+                        allowed: hasPermission('manageMedia'),
                       },
                     ].map((stat) => (
                       <button
@@ -1052,14 +1220,104 @@ export default function AdminPortalPage() {
                         <p className="type-stat mt-2 text-3xl text-[#0B162C] tabular-nums">
                           {stat.value}
                         </p>
+                        <p className="mt-1 font-sans text-[11px] text-slate-500">{stat.sub}</p>
                       </button>
                     ))}
+                  </div>
+
+                  {/* Recent Administrative Activity & Latest Media Uploads Feed */}
+                  <div className="grid gap-6 lg:grid-cols-2">
+                    <div className="rounded-xl border border-slate-200 bg-white p-5">
+                      <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                        <h2 className="font-sans text-sm font-bold text-[#0B162C] uppercase">
+                          Recent Administrative Activity
+                        </h2>
+                        {(isSuperAdmin || hasPermission('viewAuditLogs')) && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('security')}
+                            className="font-sans text-xs font-semibold text-[#9A7220] hover:underline"
+                          >
+                            View Full Audit Logs
+                          </button>
+                        )}
+                      </div>
+                      <div className="mt-3 space-y-2">
+                        {auditLogs.slice(0, 5).map((log) => (
+                          <div
+                            key={log.id}
+                            className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-2.5 font-sans text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-[#0B162C] uppercase">
+                                {log.action.replace('_', ' ')} · {log.collectionName}
+                              </span>
+                              <span className="text-[11px] text-slate-500">
+                                {log.timestamp ? log.timestamp.slice(0, 16).replace('T', ' ') : ''}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-slate-600">{log.summary}</p>
+                            <p className="mt-0.5 text-[11px] text-slate-500">By {log.actorEmail}</p>
+                          </div>
+                        ))}
+                        {auditLogs.length === 0 && (
+                          <p className="font-sans text-xs text-slate-500">
+                            No administrative activity recorded yet.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-white p-5">
+                      <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                        <h2 className="font-sans text-sm font-bold text-[#0B162C] uppercase">
+                          Latest Media Uploads
+                        </h2>
+                        {hasPermission('manageMedia') && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('media')}
+                            className="font-sans text-xs font-semibold text-[#9A7220] hover:underline"
+                          >
+                            Open Media Manager
+                          </button>
+                        )}
+                      </div>
+                      <div className="mt-3 grid grid-cols-2 gap-3">
+                        {latestMediaUploads.map((asset) => (
+                          <div
+                            key={asset.id}
+                            className="overflow-hidden rounded-lg border border-slate-200 bg-[#F8FAFC]"
+                          >
+                            <img
+                              src={asset.url}
+                              alt={asset.altText || asset.title}
+                              className="aspect-16/10 w-full object-cover"
+                            />
+                            <div className="p-2">
+                              <p className="truncate font-sans text-xs font-bold text-[#0B162C]">
+                                {asset.title}
+                              </p>
+                              <p className="truncate font-sans text-[10px] text-slate-500">
+                                {asset.category} · {asset.status.replace('_', ' ')}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
+                        {latestMediaUploads.length === 0 && (
+                          <p className="col-span-2 font-sans text-xs text-slate-500">
+                            No uploaded photographs found in the Media Library yet.
+                          </p>
+                        )}
+                      </div>
+                    </div>
                   </div>
 
                   {/* Active Scoped Permissions Summary */}
                   <div className="rounded-xl border border-slate-200 bg-white p-6">
                     <h2 className="type-card-title uppercase text-[#0B162C]">
-                      Your Active Role &amp; Permission Scope ({activePermissionSummary.length}/21)
+                      Your Active Role &amp; Permission Scope ({activePermissionSummary.length}/
+                      {PERMISSION_DEFINITIONS.length})
                     </h2>
                     <p className="mt-2 max-w-3xl font-sans text-sm leading-relaxed text-slate-600">
                       Every administration module uses default-deny enforcement both in the UI and
@@ -1085,11 +1343,20 @@ export default function AdminPortalPage() {
                     )}
 
                     <div className="mt-5 flex flex-wrap gap-3">
+                      {canAccessCalendar && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('calendar')}
+                          className="min-h-[44px] rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-sm font-semibold text-white hover:bg-[#132240]"
+                        >
+                          Official Club Calendar
+                        </button>
+                      )}
                       {hasPermission('manageMedia') && (
                         <button
                           type="button"
                           onClick={() => setActiveTab('media')}
-                          className="min-h-[44px] rounded-lg bg-[#0B162C] px-4 py-2 font-sans text-sm font-semibold text-white hover:bg-[#132240]"
+                          className="min-h-[44px] rounded-lg border border-slate-300 px-4 py-2 font-sans text-sm font-semibold text-[#0B162C] hover:border-[#0B162C]"
                         >
                           Upload Club Photographs
                         </button>
@@ -1117,17 +1384,39 @@ export default function AdminPortalPage() {
                 </div>
               )}
 
+              {activeTab === 'calendar' && canAccessCalendar && (
+                <CalendarManagerPanel
+                  actorUid={adminProfile.uid}
+                  actorEmail={adminProfile.email}
+                  actorRole={adminProfile.role}
+                  isSuperAdmin={isSuperAdmin}
+                  canPublish={canApprove}
+                  hasPermission={hasPermission}
+                  settings={settings}
+                  calendarEvents={calendarEvents}
+                  fixtures={fixtures}
+                  mediaList={mediaList}
+                  roles={roles}
+                  onRefresh={loadWorkspaceData}
+                />
+              )}
+
               {activeTab === 'media' && hasPermission('manageMedia') && (
                 <MediaManagerPanel
                   actorUid={adminProfile.uid}
                   actorEmail={adminProfile.email}
+                  isSuperAdmin={isSuperAdmin}
                   canPublish={canApprove}
                   canAssignSlots={isSuperAdmin || hasPermission('manageBranding') || canApprove}
+                  approvalPolicies={settings.approvalPolicies}
                   storageDiag={storageDiag}
                   mediaList={mediaList}
                   settings={settings}
                   trophies={trophies}
                   players={players}
+                  coaches={coaches}
+                  seasonArchives={seasonArchives}
+                  calendarEvents={calendarEvents}
                   hallOfFame={hallOfFame}
                   history={history}
                   fixtures={fixtures}
@@ -1141,9 +1430,11 @@ export default function AdminPortalPage() {
                   <ClubSettingsAndTrophiesPanel
                     actorUid={adminProfile.uid}
                     actorEmail={adminProfile.email}
+                    isSuperAdmin={isSuperAdmin}
                     canPublish={canApprove}
                     canManageBranding={isSuperAdmin || hasPermission('manageBranding') || canApprove}
                     canManageTrophies={hasPermission('manageTrophies')}
+                    approvalPolicies={settings.approvalPolicies}
                     settings={settings}
                     trophies={trophies}
                     mediaList={mediaList}
@@ -1156,10 +1447,13 @@ export default function AdminPortalPage() {
                   <SquadAndLineupsPanel
                     actorUid={adminProfile.uid}
                     actorEmail={adminProfile.email}
+                    isSuperAdmin={isSuperAdmin}
                     canPublish={canApprove}
                     canManagePlayers={hasPermission('managePlayers')}
                     canManageLineups={hasPermission('manageLineups')}
+                    approvalPolicies={settings.approvalPolicies}
                     players={players}
+                    coaches={coaches}
                     lineups={lineups}
                     mediaList={mediaList}
                     onRefresh={loadWorkspaceData}
@@ -1175,13 +1469,18 @@ export default function AdminPortalPage() {
                   <HeritageAndMatchesPanel
                     actorUid={adminProfile.uid}
                     actorEmail={adminProfile.email}
+                    actorRole={adminProfile.role}
+                    isSuperAdmin={isSuperAdmin}
                     canPublish={canApprove}
                     canEditHistory={hasPermission('editHistory')}
                     canManageLegends={hasPermission('manageLegends')}
                     canManageFixtures={hasPermission('manageFixtures')}
                     canPublishNews={hasPermission('publishNews')}
                     canManagePages={hasPermission('managePages')}
+                    approvalPolicies={settings.approvalPolicies}
                     history={history}
+                    seasonArchives={seasonArchives}
+                    calendarEvents={calendarEvents}
                     hallOfFame={hallOfFame}
                     fixtures={fixtures}
                     lineups={lineups}
@@ -1213,11 +1512,16 @@ export default function AdminPortalPage() {
                   actorUid={adminProfile.uid}
                   actorEmail={adminProfile.email}
                   actorRole={adminProfile.role}
+                  isSuperAdmin={isSuperAdmin}
                   canApprove={canApprove}
+                  settings={settings}
                   changeRequests={changeRequests}
                   mediaList={mediaList}
                   trophies={trophies}
                   players={players}
+                  coaches={coaches}
+                  seasonArchives={seasonArchives}
+                  calendarEvents={calendarEvents}
                   hallOfFame={hallOfFame}
                   history={history}
                   lineups={lineups}

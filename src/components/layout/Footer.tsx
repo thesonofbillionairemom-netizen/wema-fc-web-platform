@@ -107,6 +107,14 @@ export function Footer() {
               </li>
               <li>
                 <Link
+                  to="/calendar"
+                  className="inline-flex min-h-[36px] items-center transition-colors hover:text-white"
+                >
+                  Club Calendar (EAT)
+                </Link>
+              </li>
+              <li>
+                <Link
                   to="/seasons"
                   className="inline-flex min-h-[36px] items-center transition-colors hover:text-white"
                 >

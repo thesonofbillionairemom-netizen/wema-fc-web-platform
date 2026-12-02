@@ -10,6 +10,7 @@ const HistoryPage = lazy(() => import('@/src/pages/HistoryPage'));
 const TeamsPage = lazy(() => import('@/src/pages/TeamsPage'));
 const HallOfFamePage = lazy(() => import('@/src/pages/HallOfFamePage'));
 const FixturesPage = lazy(() => import('@/src/pages/FixturesPage'));
+const CalendarPage = lazy(() => import('@/src/pages/CalendarPage'));
 const SeasonsPage = lazy(() =>
   import('@/src/pages/FixturesPage').then((mod) => ({ default: mod.SeasonsPage })),
 );
@@ -53,6 +54,7 @@ export default function App() {
               <Route path="/trophies" element={<TrophiesPage />} />
               <Route path="/teams" element={<TeamsPage />} />
               <Route path="/fixtures" element={<FixturesPage />} />
+              <Route path="/calendar" element={<CalendarPage />} />
               <Route path="/seasons" element={<SeasonsPage />} />
               <Route path="/media" element={<MediaCentrePage />} />
               <Route path="/news" element={<NewsPage />} />

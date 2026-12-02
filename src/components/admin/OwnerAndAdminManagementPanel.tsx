@@ -37,6 +37,7 @@ import {
   setAdminAccountStatus,
   updateAdminPermissionsAndRole,
 } from '@/src/services/rbacService';
+import { CLUB_TIMEZONE } from '@/src/utils/matchTime';
 
 interface OwnerAndAdminManagementPanelProps {
   actorUid: string;
@@ -306,6 +307,37 @@ export function OwnerAndAdminManagementPanel({
   const countEnabledPerms = (perms: PermissionMap) =>
     Object.values(perms).filter(Boolean).length;
 
+  const formatTimestampEAT = (iso?: string, emptyLabel = 'Not recorded'): string => {
+    if (!iso) return emptyLabel;
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return emptyLabel;
+    return `${new Intl.DateTimeFormat('en-KE', {
+      timeZone: CLUB_TIMEZONE,
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date(ms))} EAT`;
+  };
+
+  if (!isSuperAdmin) {
+    return (
+      <div className="rounded-xl border border-amber-300 bg-amber-50 p-6 font-sans text-sm text-amber-950">
+        <div className="flex items-start gap-3">
+          <Lock className="mt-0.5 h-5 w-5 shrink-0 text-amber-800" aria-hidden="true" />
+          <div>
+            <h2 className="type-card-title uppercase text-[#0B162C]">
+              Permanent Platform Owner Authority Required
+            </h2>
+            <p className="mt-1 leading-relaxed text-slate-700">
+              Appointing, inviting, suspending, reactivating, revoking, or modifying club
+              administrators and role permissions is reserved exclusively for the permanent WEMA FC
+              Platform Owner.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8">
       {feedback && (
@@ -546,8 +578,8 @@ export function OwnerAndAdminManagementPanel({
         <div className="mt-5 space-y-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-sans text-xs font-semibold text-[#0B162C] uppercase">
-              Granular Permissions Matrix ({countEnabledPerms(invitePerms)} / 21 Enabled ·
-              Default-Deny)
+              Granular Permissions Matrix ({countEnabledPerms(invitePerms)} /{' '}
+              {PERMISSION_DEFINITIONS.length} Enabled · Default-Deny)
             </p>
             <div className="flex gap-2">
               <button
@@ -668,7 +700,12 @@ export function OwnerAndAdminManagementPanel({
         <div className="mt-5 space-y-3">
           {roles.map((admin) => {
             const isPermanent = admin.role === 'super_admin';
-            const enabledCount = isPermanent ? 21 : countEnabledPerms(admin.permissions);
+            const enabledCount = isPermanent
+              ? PERMISSION_DEFINITIONS.length
+              : countEnabledPerms(admin.permissions);
+            const inviterMatch = admin.invitedBy
+              ? roles.find((r) => r.uid === admin.invitedBy)?.email || admin.invitedBy
+              : null;
             return (
               <div
                 key={admin.uid}
@@ -703,9 +740,25 @@ export function OwnerAndAdminManagementPanel({
                     </div>
                     <p className="font-sans text-xs text-slate-600">{admin.email}</p>
                     <p className="font-sans text-xs text-slate-500">
-                      Permissions: {enabledCount} / 21 enabled
+                      Permissions: {enabledCount} / {PERMISSION_DEFINITIONS.length} enabled
                       {isPermanent ? ' · Protected Owner Account' : ''}
                     </p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 font-sans text-[11px] text-slate-500">
+                      <span>
+                        <strong>Last Login:</strong>{' '}
+                        {formatTimestampEAT(admin.lastLoginAt, 'No login recorded yet')}
+                      </span>
+                      {admin.acceptedAt && (
+                        <span>
+                          <strong>Accepted:</strong> {formatTimestampEAT(admin.acceptedAt)}
+                        </span>
+                      )}
+                      {inviterMatch && (
+                        <span>
+                          <strong>Invited By:</strong> {inviterMatch}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -858,12 +911,40 @@ export function OwnerAndAdminManagementPanel({
                     type="text"
                     value={editCustomRoleName}
                     onChange={(e) => setEditCustomRoleName(e.target.value)}
-                    placeholder="e.g. Media Manager"
+                    placeholder="e.g. Media Administrator"
                     className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 px-3 py-1.5 font-sans text-sm"
                   />
                 </div>
               )}
             </div>
+
+            {editRole === 'custom' && (
+              <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-3">
+                <p className="font-sans text-[11px] font-semibold text-slate-600 uppercase">
+                  Apply Specialized Role Preset
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {PRESET_CUSTOM_ROLES.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        setEditCustomRoleId(preset.id);
+                        setEditCustomRoleName(preset.name);
+                        setEditPerms({ ...preset.permissions });
+                      }}
+                      className={`min-h-[34px] rounded-md border px-2.5 py-1 font-sans text-xs font-semibold ${
+                        editCustomRoleName === preset.name
+                          ? 'border-[#0B162C] bg-[#0B162C] text-white'
+                          : 'border-[#C89B3C]/50 bg-white text-[#0B162C]'
+                      }`}
+                    >
+                      {preset.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="grid gap-3 md:grid-cols-2">
               {PERMISSION_CATEGORIES.map((category) => (

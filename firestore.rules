@@ -39,6 +39,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/adminRoles/$(uid);
     }
 
+    function clubMainSettingsPath() {
+      return /databases/$(database)/documents/clubSettings/main;
+    }
+
     function hasOwnershipDoc() {
       return exists(ownershipPath());
     }
@@ -87,6 +91,26 @@ service cloud.firestore {
         || (hasActiveRole() && get(adminRolePath(request.auth.uid)).data.role == 'club_admin');
     }
 
+    function canPublishUnderPolicy(policyField) {
+      return canApproveChanges()
+        || (
+          exists(clubMainSettingsPath())
+          && ('approvalPolicies' in get(clubMainSettingsPath()).data)
+          && get(clubMainSettingsPath()).data.approvalPolicies is map
+          && (
+            (
+              (policyField in get(clubMainSettingsPath()).data.approvalPolicies)
+              && get(clubMainSettingsPath()).data.approvalPolicies[policyField] == false
+            )
+            || (
+              !(policyField in get(clubMainSettingsPath()).data.approvalPolicies)
+              && ('requireApprovalForEditors' in get(clubMainSettingsPath()).data.approvalPolicies)
+              && get(clubMainSettingsPath()).data.approvalPolicies.requireApprovalForEditors == false
+            )
+          )
+        );
+    }
+
     function canEditAnyContent() {
       return canApproveChanges()
         || hasPermission('editHomepage')
@@ -99,10 +123,34 @@ service cloud.firestore {
         || hasPermission('manageTrophies')
         || hasPermission('editHistory')
         || hasPermission('manageFixtures')
+        || hasPermission('manageCalendar')
         || hasPermission('publishNews')
         || hasPermission('managePages')
         || hasPermission('manageSponsors')
         || hasPermission('manageCommunity');
+    }
+
+    function canUploadMediaCategory(cat) {
+      return hasPermission('manageMedia')
+        || canApproveChanges()
+        || (hasPermission('manageBranding') && cat in ['Club identity and logo', 'Homepage hero'])
+        || (hasPermission('manageSponsors') && cat == 'Sponsors and partners')
+        || (hasPermission('manageTrophies') && cat == 'Trophy cabinet')
+        || ((hasPermission('managePlayers') || hasPermission('manageLineups')) && cat in ['Players and team portraits', 'Coaching staff', 'Training sessions'])
+        || (hasPermission('manageFixtures') && cat in ['Matches and matchday photographs', 'Fixtures and competitions'])
+        || (hasPermission('manageCalendar') && cat in ['Matches and matchday photographs', 'Training sessions', 'Fixtures and competitions', 'News and announcements', 'Other club media'])
+        || ((hasPermission('publishNews') || hasPermission('managePages')) && cat == 'News and announcements')
+        || ((hasPermission('editHistory') || hasPermission('manageLegends')) && cat in ['Historical photographs', 'Players and team portraits', 'Coaching staff'])
+        || (hasPermission('manageCommunity') && cat in ['Supporters and community', 'Other club media']);
+    }
+
+    function canManageCalendarCategory(cat) {
+      return canApproveChanges()
+        || hasPermission('manageCalendar')
+        || (hasPermission('manageFixtures') && cat in ['Official football matches', 'Upcoming fixtures', 'Friendly matches', 'Tournaments and competitions'])
+        || (hasPermission('managePlayers') && cat in ['Training sessions', 'Player registration deadlines', 'Friendly matches'])
+        || ((hasPermission('editHistory') || hasPermission('manageTrophies')) && cat in ['Club anniversaries', 'Trophy celebrations', 'Award ceremonies', 'Club announcements'])
+        || ((hasPermission('manageMedia') || hasPermission('publishNews') || hasPermission('manageCommunity')) && cat in ['Community activities', 'Club announcements', 'Award ceremonies', 'Trophy celebrations']);
     }
 
     function isValidPermissionsMap(perms) {
@@ -119,6 +167,7 @@ service cloud.firestore {
           'manageTrophies',
           'editHistory',
           'manageFixtures',
+          'manageCalendar',
           'publishNews',
           'manageSponsors',
           'manageCommunity',
@@ -133,7 +182,7 @@ service cloud.firestore {
     }
 
     function isValidStatus(status) {
-      return status in ['draft', 'pending_review', 'approved', 'published', 'rejected', 'archived'];
+      return status in ['draft', 'pending_review', 'under_review', 'approved', 'published', 'rejected', 'archived'];
     }
 
     // 3. Entity Validation Blueprints (Synchronized with firebase-blueprint.json)
@@ -153,7 +202,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid', 'email', 'displayName', 'role', 'customRoleId', 'customRoleName',
           'accountStatus', 'active', 'permissions', 'invitedBy', 'inviteId',
-          'acceptedAt', 'createdBy', 'createdAt', 'updatedAt'
+          'acceptedAt', 'lastLoginAt', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
@@ -167,6 +216,7 @@ service cloud.firestore {
         && (!('invitedBy' in data) || (data.invitedBy is string && data.invitedBy.size() <= 128))
         && (!('inviteId' in data) || (data.inviteId is string && data.inviteId.size() <= 128))
         && (!('acceptedAt' in data) || data.acceptedAt is timestamp)
+        && (!('lastLoginAt' in data) || data.lastLoginAt is timestamp)
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -215,9 +265,9 @@ service cloud.firestore {
       return data.keys().hasAll(['officialName', 'primaryTagline', 'secondaryIdentity', 'location', 'establishedYear', 'updatedBy', 'updatedAt'])
         && data.keys().hasOnly([
           'officialName', 'primaryTagline', 'secondaryIdentity', 'location', 'establishedYear',
-          'heroMediaId', 'logoMediaId', 'heroDescription', 'heroPrimaryCtaLabel', 'heroSecondaryCtaLabel',
+          'heroMediaId', 'logoMediaId', 'altLogoMediaIds', 'heroDescription', 'heroPrimaryCtaLabel', 'heroSecondaryCtaLabel',
           'galleryLayout', 'featuredTrophiesLimit', 'featuredPlayersLimit',
-          'announcementBanner', 'homepageSections', 'navigationLabels', 'approvalPolicies',
+          'announcementBanner', 'homepageSections', 'navigationLabels', 'approvalPolicies', 'calendarSettings',
           'updatedBy', 'updatedAt'
         ])
         && data.officialName is string && data.officialName.size() >= 2 && data.officialName.size() <= 80
@@ -227,6 +277,7 @@ service cloud.firestore {
         && data.establishedYear is number && data.establishedYear >= 1900 && data.establishedYear <= 2100
         && (!('heroMediaId' in data) || (data.heroMediaId is string && data.heroMediaId.size() <= 128))
         && (!('logoMediaId' in data) || (data.logoMediaId is string && data.logoMediaId.size() <= 128))
+        && (!('altLogoMediaIds' in data) || (data.altLogoMediaIds is list && data.altLogoMediaIds.size() <= 6 && (data.altLogoMediaIds.size() == 0 || data.altLogoMediaIds[0] is string)))
         && (!('heroDescription' in data) || (data.heroDescription is string && data.heroDescription.size() <= 500))
         && (!('heroPrimaryCtaLabel' in data) || (data.heroPrimaryCtaLabel is string && data.heroPrimaryCtaLabel.size() <= 60))
         && (!('heroSecondaryCtaLabel' in data) || (data.heroSecondaryCtaLabel is string && data.heroSecondaryCtaLabel.size() <= 60))
@@ -237,6 +288,7 @@ service cloud.firestore {
         && (!('homepageSections' in data) || (data.homepageSections is list && data.homepageSections.size() <= 15))
         && (!('navigationLabels' in data) || data.navigationLabels is map)
         && (!('approvalPolicies' in data) || data.approvalPolicies is map)
+        && (!('calendarSettings' in data) || data.calendarSettings is map)
         && data.updatedBy == request.auth.uid
         && data.updatedAt == request.time;
     }
@@ -252,7 +304,7 @@ service cloud.firestore {
           'requestedByUid', 'requestedByEmail', 'reviewedByUid', 'reviewedByEmail', 'reviewNotes',
           'createdAt', 'updatedAt'
         ])
-        && data.targetType in ['homepage_design', 'club_branding', 'history', 'trophy', 'squad', 'news', 'media']
+        && data.targetType in ['homepage_design', 'club_branding', 'history', 'trophy', 'squad', 'news', 'media', 'calendar_event', 'season_archive']
         && data.targetCollection is string && data.targetCollection.size() >= 2 && data.targetCollection.size() <= 64
         && data.targetRecordId is string && data.targetRecordId.size() >= 1 && data.targetRecordId.size() <= 128
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
@@ -271,7 +323,7 @@ service cloud.firestore {
 
     function isValidTrophy(data) {
       return data.keys().hasAll(['title', 'competitionName', 'seasonYear', 'achievement', 'description', 'historicalContext', 'confirmationStatus', 'status', 'authorId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['title', 'competitionName', 'seasonYear', 'achievement', 'description', 'historicalContext', 'confirmationStatus', 'status', 'mediaId', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'competitionName', 'seasonYear', 'achievement', 'description', 'historicalContext', 'confirmationStatus', 'reviewNotes', 'status', 'mediaId', 'authorId', 'createdAt', 'updatedAt'])
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
         && data.competitionName is string && data.competitionName.size() >= 2 && data.competitionName.size() <= 160
         && data.seasonYear is string && data.seasonYear.size() >= 4 && data.seasonYear.size() <= 16 && data.seasonYear.matches('^[0-9]{4}(-[0-9]{2,4})?$')
@@ -279,6 +331,7 @@ service cloud.firestore {
         && data.description is string && data.description.size() >= 2 && data.description.size() <= 2000
         && data.historicalContext is string && data.historicalContext.size() >= 2 && data.historicalContext.size() <= 2000
         && data.confirmationStatus in ['verified', 'awaiting_confirmation']
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500))
         && isValidStatus(data.status)
         && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
         && isValidId(data.authorId)
@@ -314,10 +367,12 @@ service cloud.firestore {
 
     function isValidStoragePath(path) {
       return path is string
-        && path.size() >= 12
+        && path.size() >= 8
         && path.size() <= 500
         && (
-          path.matches('^media/(branding|teams|players|trophies|history|matches|news|community)/[a-zA-Z0-9._\\-]+$')
+          path.matches('^club/(logo|hero)/[a-zA-Z0-9._\\-]+$')
+          || path.matches('^(players|coaches|trophies|matches|news|gallery|history|sponsors|events)/[a-zA-Z0-9._\\-]+$')
+          || path.matches('^media/(branding|teams|players|coaches|trophies|history|matches|news|gallery|sponsors|community)/[a-zA-Z0-9._\\-]+$')
           || path.matches('^wema-fc/media/[a-z0-9\\-]+/[a-zA-Z0-9._\\-]+$')
         );
     }
@@ -326,8 +381,9 @@ service cloud.firestore {
       return data.keys().hasAll(['title', 'category', 'url', 'altText', 'focalX', 'focalY', 'cropAspect', 'status', 'uploadedBy', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'title', 'description', 'category', 'storagePath', 'url', 'altText', 'caption',
-          'photoDate', 'assignedSection', 'focalX', 'focalY', 'cropAspect',
-          'consentVerified', 'minorConsentConfirmed', 'consentNotes',
+          'photoDate', 'seasonYear', 'competitionName', 'mediaKind',
+          'assignedSection', 'focalX', 'focalY', 'cropAspect',
+          'consentVerified', 'minorConsentConfirmed', 'consentNotes', 'reviewNotes',
           'status', 'uploadedBy', 'displayOrder', 'createdAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
@@ -338,6 +394,9 @@ service cloud.firestore {
         && data.altText is string && data.altText.size() >= 2 && data.altText.size() <= 300
         && (!('caption' in data) || (data.caption is string && data.caption.size() <= 300))
         && (!('photoDate' in data) || (data.photoDate is string && data.photoDate.size() <= 40))
+        && (!('seasonYear' in data) || (data.seasonYear is string && data.seasonYear.size() <= 16))
+        && (!('competitionName' in data) || (data.competitionName is string && data.competitionName.size() <= 160))
+        && (!('mediaKind' in data) || data.mediaKind in ['photo', 'video'])
         && (!('assignedSection' in data) || (data.assignedSection is string && data.assignedSection.size() <= 80))
         && data.focalX is number && data.focalX >= 0 && data.focalX <= 100
         && data.focalY is number && data.focalY >= 0 && data.focalY <= 100
@@ -345,6 +404,7 @@ service cloud.firestore {
         && (!('consentVerified' in data) || data.consentVerified is bool)
         && (!('minorConsentConfirmed' in data) || data.minorConsentConfirmed is bool)
         && (!('consentNotes' in data) || (data.consentNotes is string && data.consentNotes.size() <= 300))
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500))
         && isValidStatus(data.status)
         && isValidId(data.uploadedBy)
         && (!('displayOrder' in data) || data.displayOrder is number)
@@ -375,7 +435,8 @@ service cloud.firestore {
           'create', 'update', 'publish', 'unpublish', 'archive', 'restore',
           'replace_media', 'role_change', 'invite_created', 'invite_accepted', 'invite_revoked',
           'admin_suspended', 'admin_reactivated', 'admin_revoked', 'custom_role_change',
-          'approval_decision', 'design_publish', 'data_export'
+          'approval_decision', 'design_publish', 'data_export',
+          'calendar_create', 'calendar_update', 'calendar_reschedule', 'calendar_cancel', 'settings_update'
         ]
         && data.collectionName is string && data.collectionName.size() >= 2 && data.collectionName.size() <= 64
         && data.recordId is string && data.recordId.size() >= 1 && data.recordId.size() <= 128
@@ -408,7 +469,7 @@ service cloud.firestore {
           'fullName', 'position', 'squadNumber', 'teamName', 'seasonYear',
           'nationality', 'squadStatus', 'biography', 'careerHistory',
           'appearances', 'goals', 'assists', 'cleanSheets', 'confirmationStatus',
-          'mediaId', 'status', 'authorId', 'createdAt', 'updatedAt'
+          'reviewNotes', 'mediaId', 'status', 'authorId', 'createdAt', 'updatedAt'
         ])
         && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
         && data.position in ['Goalkeeper', 'Defender', 'Midfielder', 'Forward']
@@ -424,7 +485,60 @@ service cloud.firestore {
         && (!('assists' in data) || (data.assists is number && data.assists >= 0 && data.assists <= 1000))
         && (!('cleanSheets' in data) || (data.cleanSheets is number && data.cleanSheets >= 0 && data.cleanSheets <= 1000))
         && (!('confirmationStatus' in data) || data.confirmationStatus in ['verified', 'awaiting_confirmation'])
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500))
         && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
+        && isValidStatus(data.status)
+        && isValidId(data.authorId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCoachStaff(data) {
+      return data.keys().hasAll(['fullName', 'roleTitle', 'seasonYears', 'tenureStatus', 'confirmationStatus', 'status', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'fullName', 'roleTitle', 'seasonYears', 'tenureStatus', 'biography', 'achievements',
+          'mediaId', 'confirmationStatus', 'reviewNotes', 'status', 'authorId', 'createdAt', 'updatedAt'
+        ])
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.roleTitle is string && data.roleTitle.size() >= 2 && data.roleTitle.size() <= 120
+        && data.seasonYears is string && data.seasonYears.size() >= 4 && data.seasonYears.size() <= 60
+        && data.tenureStatus in ['Current', 'Former', 'Awaiting Confirmation']
+        && (!('biography' in data) || (data.biography is string && data.biography.size() <= 2000))
+        && (!('achievements' in data) || (data.achievements is string && data.achievements.size() <= 2000))
+        && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
+        && data.confirmationStatus in ['verified', 'awaiting_confirmation']
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500))
+        && isValidStatus(data.status)
+        && isValidId(data.authorId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSeasonArchive(data) {
+      return data.keys().hasAll(['seasonYear', 'highlightsSummary', 'confirmationStatus', 'status', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'seasonYear', 'headCoach', 'captain', 'competitionsSummary', 'finalStanding',
+          'matchesPlayed', 'wins', 'draws', 'losses', 'goalsFor', 'goalsAgainst',
+          'highlightsSummary', 'notablePlayers', 'mediaId', 'galleryMediaIds',
+          'confirmationStatus', 'reviewNotes', 'status', 'authorId', 'createdAt', 'updatedAt'
+        ])
+        && data.seasonYear is string && data.seasonYear.size() >= 4 && data.seasonYear.size() <= 16 && data.seasonYear.matches('^[0-9]{4}(-[0-9]{2,4})?$')
+        && (!('headCoach' in data) || (data.headCoach is string && data.headCoach.size() <= 120))
+        && (!('captain' in data) || (data.captain is string && data.captain.size() <= 120))
+        && (!('competitionsSummary' in data) || (data.competitionsSummary is string && data.competitionsSummary.size() <= 500))
+        && (!('finalStanding' in data) || (data.finalStanding is string && data.finalStanding.size() <= 200))
+        && (!('matchesPlayed' in data) || (data.matchesPlayed is number && data.matchesPlayed >= 0 && data.matchesPlayed <= 500))
+        && (!('wins' in data) || (data.wins is number && data.wins >= 0 && data.wins <= 500))
+        && (!('draws' in data) || (data.draws is number && data.draws >= 0 && data.draws <= 500))
+        && (!('losses' in data) || (data.losses is number && data.losses >= 0 && data.losses <= 500))
+        && (!('goalsFor' in data) || (data.goalsFor is number && data.goalsFor >= 0 && data.goalsFor <= 2000))
+        && (!('goalsAgainst' in data) || (data.goalsAgainst is number && data.goalsAgainst >= 0 && data.goalsAgainst <= 2000))
+        && data.highlightsSummary is string && data.highlightsSummary.size() >= 5 && data.highlightsSummary.size() <= 4000
+        && (!('notablePlayers' in data) || (data.notablePlayers is string && data.notablePlayers.size() <= 1000))
+        && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
+        && (!('galleryMediaIds' in data) || (data.galleryMediaIds is list && data.galleryMediaIds.size() <= 12 && (data.galleryMediaIds.size() == 0 || data.galleryMediaIds[0] is string)))
+        && data.confirmationStatus in ['verified', 'awaiting_confirmation']
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500))
         && isValidStatus(data.status)
         && isValidId(data.authorId)
         && data.createdAt is timestamp
@@ -435,7 +549,7 @@ service cloud.firestore {
       return data.keys().hasAll(['fullName', 'roleOrPosition', 'yearsAssociated', 'confirmationStatus', 'status', 'authorId', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'fullName', 'roleOrPosition', 'yearsAssociated', 'careerHighlights', 'contributions',
-          'biography', 'mediaId', 'galleryMediaIds', 'confirmationStatus', 'status',
+          'biography', 'mediaId', 'galleryMediaIds', 'confirmationStatus', 'reviewNotes', 'status',
           'authorId', 'createdAt', 'updatedAt'
         ])
         && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
@@ -447,6 +561,7 @@ service cloud.firestore {
         && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
         && (!('galleryMediaIds' in data) || (data.galleryMediaIds is list && data.galleryMediaIds.size() <= 8 && (data.galleryMediaIds.size() == 0 || data.galleryMediaIds[0] is string)))
         && data.confirmationStatus in ['verified', 'awaiting_confirmation']
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500))
         && isValidStatus(data.status)
         && isValidId(data.authorId)
         && data.createdAt is timestamp
@@ -457,7 +572,7 @@ service cloud.firestore {
       return data.keys().hasAll(['year', 'dateLabel', 'title', 'story', 'confirmationStatus', 'status', 'authorId', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'year', 'dateLabel', 'title', 'story', 'achievementSummary', 'mediaId',
-          'confirmationStatus', 'displayOrder', 'status', 'authorId', 'createdAt', 'updatedAt'
+          'confirmationStatus', 'reviewNotes', 'displayOrder', 'status', 'authorId', 'createdAt', 'updatedAt'
         ])
         && data.year is string && data.year.size() >= 4 && data.year.size() <= 16 && data.year.matches('^[0-9]{4}(-[0-9]{2,4})?$')
         && data.dateLabel is string && data.dateLabel.size() >= 2 && data.dateLabel.size() <= 60
@@ -466,6 +581,7 @@ service cloud.firestore {
         && (!('achievementSummary' in data) || (data.achievementSummary is string && data.achievementSummary.size() <= 300))
         && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
         && data.confirmationStatus in ['verified', 'awaiting_confirmation']
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500))
         && (!('displayOrder' in data) || data.displayOrder is number)
         && isValidStatus(data.status)
         && isValidId(data.authorId)
@@ -477,7 +593,7 @@ service cloud.firestore {
       return data.keys().hasAll(['title', 'lineupType', 'formation', 'seasonYear', 'slots', 'confirmationStatus', 'status', 'authorId', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'title', 'lineupType', 'formation', 'seasonYear', 'matchDate', 'opponent',
-          'notes', 'slots', 'confirmationStatus', 'status', 'authorId', 'createdAt', 'updatedAt'
+          'notes', 'slots', 'confirmationStatus', 'reviewNotes', 'status', 'authorId', 'createdAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
         && data.lineupType in ['current', 'historical', 'legendary', 'match']
@@ -488,6 +604,7 @@ service cloud.firestore {
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
         && data.slots is list && data.slots.size() >= 1 && data.slots.size() <= 18 && data.slots[0] is map
         && data.confirmationStatus in ['verified', 'awaiting_confirmation']
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500))
         && isValidStatus(data.status)
         && isValidId(data.authorId)
         && data.createdAt is timestamp
@@ -498,8 +615,9 @@ service cloud.firestore {
       return data.keys().hasAll(['competitionName', 'opponent', 'venue', 'isHome', 'matchDate', 'matchState', 'status', 'authorId', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'competitionName', 'opponent', 'venue', 'isHome', 'matchDate', 'seasonYear',
-          'matchState', 'wemaScore', 'opponentScore', 'matchReport',
-          'mediaId', 'galleryMediaIds', 'lineupId', 'status', 'authorId', 'createdAt', 'updatedAt'
+          'matchState', 'matchType', 'wemaScore', 'opponentScore', 'manOfTheMatch', 'matchReport',
+          'mediaId', 'galleryMediaIds', 'lineupId', 'linkedCalendarEventId', 'reviewNotes',
+          'status', 'authorId', 'createdAt', 'updatedAt'
         ])
         && data.competitionName is string && data.competitionName.size() >= 2 && data.competitionName.size() <= 160
         && data.opponent is string && data.opponent.size() >= 2 && data.opponent.size() <= 120
@@ -508,12 +626,16 @@ service cloud.firestore {
         && data.matchDate is string && data.matchDate.size() >= 4 && data.matchDate.size() <= 40
         && (!('seasonYear' in data) || (data.seasonYear is string && data.seasonYear.size() <= 16))
         && data.matchState in ['scheduled', 'completed', 'postponed', 'cancelled']
+        && (!('matchType' in data) || data.matchType in ['League', 'Tournament', 'Cup', 'Friendly'])
         && (!('wemaScore' in data) || (data.wemaScore is number && data.wemaScore >= 0 && data.wemaScore <= 99))
         && (!('opponentScore' in data) || (data.opponentScore is number && data.opponentScore >= 0 && data.opponentScore <= 99))
+        && (!('manOfTheMatch' in data) || (data.manOfTheMatch is string && data.manOfTheMatch.size() <= 120))
         && (!('matchReport' in data) || (data.matchReport is string && data.matchReport.size() <= 4000))
         && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
         && (!('galleryMediaIds' in data) || (data.galleryMediaIds is list && data.galleryMediaIds.size() <= 12 && (data.galleryMediaIds.size() == 0 || data.galleryMediaIds[0] is string)))
         && (!('lineupId' in data) || (data.lineupId is string && data.lineupId.size() <= 128))
+        && (!('linkedCalendarEventId' in data) || (data.linkedCalendarEventId is string && data.linkedCalendarEventId.size() <= 128))
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500))
         && isValidStatus(data.status)
         && isValidId(data.authorId)
         && data.createdAt is timestamp
@@ -522,7 +644,7 @@ service cloud.firestore {
 
     function isValidNewsArticle(data) {
       return data.keys().hasAll(['title', 'slug', 'category', 'excerpt', 'body', 'authorName', 'featured', 'status', 'authorId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['title', 'slug', 'category', 'excerpt', 'body', 'authorName', 'featured', 'mediaId', 'status', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'slug', 'category', 'excerpt', 'body', 'authorName', 'featured', 'mediaId', 'reviewNotes', 'status', 'authorId', 'createdAt', 'updatedAt'])
         && data.title is string && data.title.size() >= 3 && data.title.size() <= 180
         && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 180 && data.slug.matches('^[a-z0-9\\-]+$')
         && data.category in ['Announcement', 'Match Report', 'Club Update', 'Community Story']
@@ -531,7 +653,71 @@ service cloud.firestore {
         && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 120
         && data.featured is bool
         && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500))
         && isValidStatus(data.status)
+        && isValidId(data.authorId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCalendarCategory(cat) {
+      return cat in [
+        'Official football matches',
+        'Upcoming fixtures',
+        'Training sessions',
+        'Friendly matches',
+        'Tournaments and competitions',
+        'Club meetings',
+        'Annual general meetings',
+        'Award ceremonies',
+        'Trophy celebrations',
+        'Player registration deadlines',
+        'Community activities',
+        'Club announcements',
+        'Club anniversaries',
+        'Other special events'
+      ];
+    }
+
+    function isValidCalendarEvent(data) {
+      return data.keys().hasAll([
+        'title', 'category', 'description', 'startAt', 'endAt',
+        'startDateKey', 'endDateKey', 'allDay', 'multiDay', 'venue',
+        'visibility', 'status', 'authorId', 'createdAt', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'title', 'category', 'description', 'startAt', 'endAt',
+          'startDateKey', 'endDateKey', 'allDay', 'multiDay', 'venue',
+          'opponent', 'competitionName', 'responsibleAdminUid', 'responsibleAdminEmail', 'responsibleAdminName',
+          'mediaId', 'linkedFixtureId', 'visibility', 'status', 'reminderMinutesBefore',
+          'isCancelled', 'cancellationReason', 'reviewNotes', 'changeHistory',
+          'authorId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && isValidCalendarCategory(data.category)
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 4000
+        && data.startAt is string && data.startAt.size() >= 10 && data.startAt.size() <= 40
+        && data.endAt is string && data.endAt.size() >= 10 && data.endAt.size() <= 40
+        && data.startDateKey is string && data.startDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.endDateKey is string && data.endDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.endDateKey >= data.startDateKey
+        && data.allDay is bool
+        && data.multiDay is bool
+        && data.venue is string && data.venue.size() >= 2 && data.venue.size() <= 160
+        && (!('opponent' in data) || (data.opponent is string && data.opponent.size() <= 120))
+        && (!('competitionName' in data) || (data.competitionName is string && data.competitionName.size() <= 160))
+        && (!('responsibleAdminUid' in data) || (data.responsibleAdminUid is string && data.responsibleAdminUid.size() <= 128))
+        && (!('responsibleAdminEmail' in data) || (data.responsibleAdminEmail is string && data.responsibleAdminEmail.size() <= 200))
+        && (!('responsibleAdminName' in data) || (data.responsibleAdminName is string && data.responsibleAdminName.size() <= 120))
+        && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
+        && (!('linkedFixtureId' in data) || (data.linkedFixtureId is string && data.linkedFixtureId.size() <= 128))
+        && data.visibility in ['public', 'internal']
+        && isValidStatus(data.status)
+        && (!('reminderMinutesBefore' in data) || (data.reminderMinutesBefore is number && data.reminderMinutesBefore >= 0 && data.reminderMinutesBefore <= 43200))
+        && (!('isCancelled' in data) || data.isCancelled is bool)
+        && (!('cancellationReason' in data) || (data.cancellationReason is string && data.cancellationReason.size() <= 300))
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500))
+        && (!('changeHistory' in data) || (data.changeHistory is list && data.changeHistory.size() <= 50))
         && isValidId(data.authorId)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -574,13 +760,12 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 6. Admin Roles (PII isolated; owner protected against demotion/removal; default-deny permissions)
+    // 6. Admin Roles (Strict Super Admin exclusivity for appointing, assigning, suspending & revoking)
     match /adminRoles/{userId} {
       allow get: if isValidId(userId)
         && isVerifiedUser()
-        && (request.auth.uid == userId || isSuperAdmin() || hasPermission('manageAdmins'));
+        && (request.auth.uid == userId || isSuperAdmin());
       allow list: if isSuperAdmin()
-        || hasPermission('manageAdmins')
         || (isVerifiedUser() && resource.data.uid == request.auth.uid);
 
       allow create: if isValidId(userId)
@@ -610,12 +795,11 @@ service cloud.firestore {
               )
             )
           )
-          // Case B: Super Admin or delegated manageAdmins creating a non-owner admin directly
+          // Case B: Super Admin creating a delegated admin record directly
           || (
-            (isSuperAdmin() || hasPermission('manageAdmins'))
+            isSuperAdmin()
             && incoming().role in ['club_admin', 'content_editor', 'custom']
             && incoming().createdBy == request.auth.uid
-            && (isSuperAdmin() || !('manageAdmins' in incoming().permissions) || incoming().permissions.manageAdmins == false)
           )
           // Case C: Invited user atomically accepting their verified email-matched invitation
           || (
@@ -644,33 +828,30 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Owner updating their own display name or non-destructive super_admin record
+          // Active admin recording their own lastLoginAt timestamp cleanly without privilege escalation
           (
+            hasActiveRole()
+            && userId == request.auth.uid
+            && incoming().role == existing().role
+            && incoming().active == existing().active
+            && incoming().lastLoginAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastLoginAt', 'updatedAt'])
+          )
+          // Owner updating their own display name or non-destructive super_admin record
+          || (
             isSuperAdmin()
             && userId == request.auth.uid
             && existing().role == 'super_admin'
             && incoming().role == 'super_admin'
             && incoming().active == true
             && (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'permissions', 'accountStatus', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'permissions', 'accountStatus', 'lastLoginAt', 'updatedAt'])
           )
           // Super Admin managing any delegated (non-super_admin) account
           || (
             isSuperAdmin()
             && existing().role != 'super_admin'
             && incoming().role in ['club_admin', 'content_editor', 'custom']
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'role', 'customRoleId', 'customRoleName',
-              'accountStatus', 'active', 'permissions', 'updatedAt'
-            ])
-          )
-          // Delegated manageAdmins managing non-super_admin accounts without granting manageAdmins
-          || (
-            hasPermission('manageAdmins')
-            && !isSuperAdmin()
-            && existing().role != 'super_admin'
-            && incoming().role in ['club_admin', 'content_editor', 'custom']
-            && (!('manageAdmins' in incoming().permissions) || incoming().permissions.manageAdmins == false)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'role', 'customRoleId', 'customRoleName',
               'accountStatus', 'active', 'permissions', 'updatedAt'
@@ -703,7 +884,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 7. Custom Permission Role Templates (Super Admin managed)
+    // 7. Custom Permission Role Templates (Super Admin exclusive)
     match /customRoles/{roleId} {
       allow get: if isValidId(roleId) && isActiveAdmin();
       allow list: if isActiveAdmin();
@@ -723,28 +904,25 @@ service cloud.firestore {
       allow delete: if isValidId(roleId) && isSuperAdmin();
     }
 
-    // 8. Admin Invitations (Email-matched self-acceptance + Super Admin/manageAdmins lifecycle)
+    // 8. Admin Invitations (Super Admin exclusive issuance & revocation; email-matched self-acceptance)
     match /adminInvitations/{inviteId} {
       allow get: if isValidId(inviteId)
         && isVerifiedUser()
         && (
           isSuperAdmin()
-          || hasPermission('manageAdmins')
           || (resource != null && existing().invitedEmailLower == request.auth.token.email.lower())
         );
       allow list: if isSuperAdmin()
-        || hasPermission('manageAdmins')
         || (isVerifiedUser() && resource.data.invitedEmailLower == request.auth.token.email.lower());
 
       allow create: if isValidId(inviteId)
-        && (isSuperAdmin() || hasPermission('manageAdmins'))
+        && isSuperAdmin()
         && isValidAdminInvitation(incoming())
         && incoming().status == 'pending'
         && incoming().invitedByUid == request.auth.uid
         && incoming().invitedByEmail == request.auth.token.email
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (isSuperAdmin() || !('manageAdmins' in incoming().permissions) || incoming().permissions.manageAdmins == false);
+        && incoming().updatedAt == request.time;
 
       allow update: if isValidId(inviteId)
         && isVerifiedUser()
@@ -757,9 +935,9 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Super Admin or manageAdmins revoking / editing pending invite
+          // Super Admin revoking or editing pending invite
           (
-            (isSuperAdmin() || hasPermission('manageAdmins'))
+            isSuperAdmin()
             && existing().status == 'pending'
             && incoming().status in ['pending', 'revoked']
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -782,7 +960,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 9. Club Settings ('main' publicly readable; 'draft' private to active admins)
+    // 9. Club Settings ('main' publicly readable; 'draft' private to active admins; approvalPolicies & calendarSettings Super Admin protected)
     match /clubSettings/{settingId} {
       allow get: if isValidId(settingId)
         && (settingId == 'main' || (settingId == 'draft' && isActiveAdmin()));
@@ -791,6 +969,10 @@ service cloud.firestore {
         && settingId in ['main', 'draft']
         && isValidClubSettings(incoming())
         && (
+          isSuperAdmin()
+          || (!('approvalPolicies' in incoming()) && !('calendarSettings' in incoming()))
+        )
+        && (
           (settingId == 'main' && (isSuperAdmin() || hasPermission('manageBranding') || hasPermission('changeAppearance') || canApproveChanges()))
           || (settingId == 'draft' && (hasPermission('editHomepage') || hasPermission('changeAppearance') || hasPermission('manageBranding') || canApproveChanges()))
         );
@@ -798,14 +980,27 @@ service cloud.firestore {
         && settingId in ['main', 'draft']
         && isValidClubSettings(incoming())
         && (
+          isSuperAdmin()
+          || (
+            (
+              (!('approvalPolicies' in incoming()) && !('approvalPolicies' in existing()))
+              || (('approvalPolicies' in incoming()) && ('approvalPolicies' in existing()) && incoming().approvalPolicies == existing().approvalPolicies)
+            )
+            && (
+              (!('calendarSettings' in incoming()) && !('calendarSettings' in existing()))
+              || (('calendarSettings' in incoming()) && ('calendarSettings' in existing()) && incoming().calendarSettings == existing().calendarSettings)
+            )
+          )
+        )
+        && (
           (settingId == 'main' && (isSuperAdmin() || hasPermission('manageBranding') || hasPermission('changeAppearance') || canApproveChanges()))
           || (settingId == 'draft' && (hasPermission('editHomepage') || hasPermission('changeAppearance') || hasPermission('manageBranding') || canApproveChanges()))
         )
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'officialName', 'primaryTagline', 'secondaryIdentity', 'location', 'establishedYear',
-          'heroMediaId', 'logoMediaId', 'heroDescription', 'heroPrimaryCtaLabel', 'heroSecondaryCtaLabel',
+          'heroMediaId', 'logoMediaId', 'altLogoMediaIds', 'heroDescription', 'heroPrimaryCtaLabel', 'heroSecondaryCtaLabel',
           'galleryLayout', 'featuredTrophiesLimit', 'featuredPlayersLimit',
-          'announcementBanner', 'homepageSections', 'navigationLabels', 'approvalPolicies',
+          'announcementBanner', 'homepageSections', 'navigationLabels', 'approvalPolicies', 'calendarSettings',
           'updatedBy', 'updatedAt'
         ]);
       allow delete: if false;
@@ -842,7 +1037,7 @@ service cloud.firestore {
           || (
             canEditAnyContent()
             && existing().requestedByUid == request.auth.uid
-            && existing().status in ['draft', 'pending_review', 'rejected']
+            && existing().status in ['draft', 'pending_review', 'under_review', 'rejected']
             && incoming().status in ['draft', 'pending_review', 'archived']
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'summary', 'proposedSnapshot', 'status', 'updatedAt'
@@ -866,7 +1061,7 @@ service cloud.firestore {
         && incoming().authorId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (canApproveChanges() || incoming().status in ['draft', 'pending_review']);
+        && (canPublishUnderPolicy('requireApprovalForTrophies') || incoming().status in ['draft', 'pending_review']);
       allow update: if isValidId(trophyId)
         && (hasPermission('manageTrophies') || canApproveChanges() || hasPermission('restoreArchived'))
         && isValidTrophy(incoming())
@@ -876,16 +1071,16 @@ service cloud.firestore {
         && (
           (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'competitionName', 'seasonYear', 'achievement', 'description',
-            'historicalContext', 'confirmationStatus', 'status', 'mediaId', 'updatedAt'
+            'historicalContext', 'confirmationStatus', 'reviewNotes', 'status', 'mediaId', 'updatedAt'
           ]))
           || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
           || (
             hasPermission('manageTrophies')
-            && existing().status in ['draft', 'pending_review', 'rejected']
-            && incoming().status in ['draft', 'pending_review', 'archived']
+            && (existing().status in ['draft', 'pending_review', 'under_review', 'rejected'] || canPublishUnderPolicy('requireApprovalForTrophies'))
+            && (incoming().status in ['draft', 'pending_review', 'archived'] || canPublishUnderPolicy('requireApprovalForTrophies'))
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'competitionName', 'seasonYear', 'achievement', 'description',
-              'historicalContext', 'status', 'mediaId', 'updatedAt'
+              'historicalContext', 'confirmationStatus', 'status', 'mediaId', 'updatedAt'
             ])
           )
         );
@@ -901,14 +1096,15 @@ service cloud.firestore {
         || hasPermission('restoreArchived')
         || (isActiveAdmin() && resource.data.uploadedBy == request.auth.uid);
       allow create: if isValidId(mediaId)
-        && hasPermission('manageMedia')
+        && canUploadMediaCategory(incoming().category)
         && isValidMediaItem(incoming())
         && incoming().uploadedBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (canApproveChanges() || incoming().status in ['draft', 'pending_review']);
+        && (canPublishUnderPolicy('requireApprovalForMedia') || incoming().status in ['draft', 'pending_review']);
       allow update: if isValidId(mediaId)
-        && (hasPermission('manageMedia') || canApproveChanges() || hasPermission('restoreArchived'))
+        && (canUploadMediaCategory(existing().category) || canApproveChanges() || hasPermission('restoreArchived'))
+        && canUploadMediaCategory(incoming().category)
         && isValidMediaItem(incoming())
         && incoming().uploadedBy == existing().uploadedBy
         && incoming().createdAt == existing().createdAt
@@ -916,18 +1112,20 @@ service cloud.firestore {
         && (
           (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'description', 'category', 'storagePath', 'url', 'altText', 'caption',
-            'photoDate', 'assignedSection', 'focalX', 'focalY', 'cropAspect',
-            'consentVerified', 'minorConsentConfirmed', 'consentNotes',
+            'photoDate', 'seasonYear', 'competitionName', 'mediaKind',
+            'assignedSection', 'focalX', 'focalY', 'cropAspect',
+            'consentVerified', 'minorConsentConfirmed', 'consentNotes', 'reviewNotes',
             'status', 'displayOrder', 'updatedAt'
           ]))
           || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
           || (
-            hasPermission('manageMedia')
-            && existing().status in ['draft', 'pending_review', 'rejected']
-            && incoming().status in ['draft', 'pending_review', 'archived']
+            canUploadMediaCategory(existing().category)
+            && (existing().status in ['draft', 'pending_review', 'under_review', 'rejected'] || canPublishUnderPolicy('requireApprovalForMedia'))
+            && (incoming().status in ['draft', 'pending_review', 'archived'] || canPublishUnderPolicy('requireApprovalForMedia'))
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'description', 'category', 'storagePath', 'url', 'altText', 'caption',
-              'photoDate', 'focalX', 'focalY', 'cropAspect',
+              'photoDate', 'seasonYear', 'competitionName', 'mediaKind',
+              'focalX', 'focalY', 'cropAspect',
               'consentVerified', 'minorConsentConfirmed', 'consentNotes',
               'status', 'updatedAt'
             ])
@@ -947,7 +1145,10 @@ service cloud.firestore {
         allow create: if isValidId(mediaId)
           && isValidId(versionId)
           && exists(/databases/$(database)/documents/media/$(mediaId))
-          && (hasPermission('manageMedia') || canApproveChanges())
+          && (
+            canUploadMediaCategory(get(/databases/$(database)/documents/media/$(mediaId)).data.category)
+            || canApproveChanges()
+          )
           && isValidMediaVersion(incoming());
         allow update, delete: if false;
       }
@@ -967,7 +1168,7 @@ service cloud.firestore {
         && incoming().authorId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (canApproveChanges() || incoming().status in ['draft', 'pending_review']);
+        && (canPublishUnderPolicy('requireApprovalForPlayers') || incoming().status in ['draft', 'pending_review']);
       allow update: if isValidId(playerId)
         && (hasPermission('managePlayers') || canApproveChanges() || hasPermission('restoreArchived'))
         && isValidPlayer(incoming())
@@ -978,19 +1179,103 @@ service cloud.firestore {
           (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
             'fullName', 'position', 'squadNumber', 'teamName', 'seasonYear',
             'nationality', 'squadStatus', 'biography', 'careerHistory',
-            'appearances', 'goals', 'assists', 'cleanSheets', 'confirmationStatus',
+            'appearances', 'goals', 'assists', 'cleanSheets', 'confirmationStatus', 'reviewNotes',
             'mediaId', 'status', 'updatedAt'
           ]))
           || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
           || (
             hasPermission('managePlayers')
-            && existing().status in ['draft', 'pending_review', 'rejected']
-            && incoming().status in ['draft', 'pending_review', 'archived']
+            && (existing().status in ['draft', 'pending_review', 'under_review', 'rejected'] || canPublishUnderPolicy('requireApprovalForPlayers'))
+            && (incoming().status in ['draft', 'pending_review', 'archived'] || canPublishUnderPolicy('requireApprovalForPlayers'))
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'fullName', 'position', 'squadNumber', 'teamName', 'seasonYear',
               'nationality', 'squadStatus', 'biography', 'careerHistory',
-              'appearances', 'goals', 'assists', 'cleanSheets',
+              'appearances', 'goals', 'assists', 'cleanSheets', 'confirmationStatus',
               'mediaId', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 13b. Coaches & Technical Staff
+    match /coaches/{coachId} {
+      allow get: if isValidId(coachId) && (existing().status == 'published' || isActiveAdmin());
+      allow list: if resource.data.status == 'published'
+        || canApproveChanges()
+        || hasPermission('managePlayers')
+        || hasPermission('restoreArchived')
+        || (isActiveAdmin() && resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(coachId)
+        && hasPermission('managePlayers')
+        && isValidCoachStaff(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (canPublishUnderPolicy('requireApprovalForPlayers') || incoming().status in ['draft', 'pending_review']);
+      allow update: if isValidId(coachId)
+        && (hasPermission('managePlayers') || canApproveChanges() || hasPermission('restoreArchived'))
+        && isValidCoachStaff(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'roleTitle', 'seasonYears', 'tenureStatus', 'biography', 'achievements',
+            'mediaId', 'confirmationStatus', 'reviewNotes', 'status', 'updatedAt'
+          ]))
+          || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (
+            hasPermission('managePlayers')
+            && (existing().status in ['draft', 'pending_review', 'under_review', 'rejected'] || canPublishUnderPolicy('requireApprovalForPlayers'))
+            && (incoming().status in ['draft', 'pending_review', 'archived'] || canPublishUnderPolicy('requireApprovalForPlayers'))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'roleTitle', 'seasonYears', 'tenureStatus', 'biography', 'achievements',
+              'mediaId', 'confirmationStatus', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 13c. Historical Season Archives (2010+)
+    match /seasonArchives/{seasonId} {
+      allow get: if isValidId(seasonId) && (existing().status == 'published' || isActiveAdmin());
+      allow list: if resource.data.status == 'published'
+        || canApproveChanges()
+        || hasPermission('editHistory')
+        || hasPermission('restoreArchived')
+        || (isActiveAdmin() && resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(seasonId)
+        && hasPermission('editHistory')
+        && isValidSeasonArchive(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (canPublishUnderPolicy('requireApprovalForHistory') || incoming().status in ['draft', 'pending_review']);
+      allow update: if isValidId(seasonId)
+        && (hasPermission('editHistory') || canApproveChanges() || hasPermission('restoreArchived'))
+        && isValidSeasonArchive(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'seasonYear', 'headCoach', 'captain', 'competitionsSummary', 'finalStanding',
+            'matchesPlayed', 'wins', 'draws', 'losses', 'goalsFor', 'goalsAgainst',
+            'highlightsSummary', 'notablePlayers', 'mediaId', 'galleryMediaIds',
+            'confirmationStatus', 'reviewNotes', 'status', 'updatedAt'
+          ]))
+          || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (
+            hasPermission('editHistory')
+            && (existing().status in ['draft', 'pending_review', 'under_review', 'rejected'] || canPublishUnderPolicy('requireApprovalForHistory'))
+            && (incoming().status in ['draft', 'pending_review', 'archived'] || canPublishUnderPolicy('requireApprovalForHistory'))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'seasonYear', 'headCoach', 'captain', 'competitionsSummary', 'finalStanding',
+              'matchesPlayed', 'wins', 'draws', 'losses', 'goalsFor', 'goalsAgainst',
+              'highlightsSummary', 'notablePlayers', 'mediaId', 'galleryMediaIds',
+              'confirmationStatus', 'status', 'updatedAt'
             ])
           )
         );
@@ -1011,7 +1296,7 @@ service cloud.firestore {
         && incoming().authorId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (canApproveChanges() || incoming().status in ['draft', 'pending_review']);
+        && (canPublishUnderPolicy('requireApprovalForHistory') || incoming().status in ['draft', 'pending_review']);
       allow update: if isValidId(legendId)
         && (hasPermission('manageLegends') || canApproveChanges() || hasPermission('restoreArchived'))
         && isValidHallOfFameEntry(incoming())
@@ -1021,16 +1306,16 @@ service cloud.firestore {
         && (
           (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
             'fullName', 'roleOrPosition', 'yearsAssociated', 'careerHighlights', 'contributions',
-            'biography', 'mediaId', 'galleryMediaIds', 'confirmationStatus', 'status', 'updatedAt'
+            'biography', 'mediaId', 'galleryMediaIds', 'confirmationStatus', 'reviewNotes', 'status', 'updatedAt'
           ]))
           || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
           || (
             hasPermission('manageLegends')
-            && existing().status in ['draft', 'pending_review', 'rejected']
-            && incoming().status in ['draft', 'pending_review', 'archived']
+            && (existing().status in ['draft', 'pending_review', 'under_review', 'rejected'] || canPublishUnderPolicy('requireApprovalForHistory'))
+            && (incoming().status in ['draft', 'pending_review', 'archived'] || canPublishUnderPolicy('requireApprovalForHistory'))
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'fullName', 'roleOrPosition', 'yearsAssociated', 'careerHighlights', 'contributions',
-              'biography', 'mediaId', 'galleryMediaIds', 'status', 'updatedAt'
+              'biography', 'mediaId', 'galleryMediaIds', 'confirmationStatus', 'status', 'updatedAt'
             ])
           )
         );
@@ -1051,7 +1336,7 @@ service cloud.firestore {
         && incoming().authorId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (canApproveChanges() || incoming().status in ['draft', 'pending_review']);
+        && (canPublishUnderPolicy('requireApprovalForHistory') || incoming().status in ['draft', 'pending_review']);
       allow update: if isValidId(milestoneId)
         && (hasPermission('editHistory') || canApproveChanges() || hasPermission('restoreArchived'))
         && isValidHistoryMilestone(incoming())
@@ -1061,16 +1346,16 @@ service cloud.firestore {
         && (
           (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
             'year', 'dateLabel', 'title', 'story', 'achievementSummary', 'mediaId',
-            'confirmationStatus', 'displayOrder', 'status', 'updatedAt'
+            'confirmationStatus', 'reviewNotes', 'displayOrder', 'status', 'updatedAt'
           ]))
           || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
           || (
             hasPermission('editHistory')
-            && existing().status in ['draft', 'pending_review', 'rejected']
-            && incoming().status in ['draft', 'pending_review', 'archived']
+            && (existing().status in ['draft', 'pending_review', 'under_review', 'rejected'] || canPublishUnderPolicy('requireApprovalForHistory'))
+            && (incoming().status in ['draft', 'pending_review', 'archived'] || canPublishUnderPolicy('requireApprovalForHistory'))
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'year', 'dateLabel', 'title', 'story', 'achievementSummary', 'mediaId',
-              'displayOrder', 'status', 'updatedAt'
+              'confirmationStatus', 'displayOrder', 'status', 'updatedAt'
             ])
           )
         );
@@ -1091,7 +1376,7 @@ service cloud.firestore {
         && incoming().authorId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (canApproveChanges() || incoming().status in ['draft', 'pending_review']);
+        && (canPublishUnderPolicy('requireApprovalForPlayers') || incoming().status in ['draft', 'pending_review']);
       allow update: if isValidId(lineupId)
         && (hasPermission('manageLineups') || canApproveChanges() || hasPermission('restoreArchived'))
         && isValidLineup(incoming())
@@ -1101,16 +1386,16 @@ service cloud.firestore {
         && (
           (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'lineupType', 'formation', 'seasonYear', 'matchDate', 'opponent',
-            'notes', 'slots', 'confirmationStatus', 'status', 'updatedAt'
+            'notes', 'slots', 'confirmationStatus', 'reviewNotes', 'status', 'updatedAt'
           ]))
           || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
           || (
             hasPermission('manageLineups')
-            && existing().status in ['draft', 'pending_review', 'rejected']
-            && incoming().status in ['draft', 'pending_review', 'archived']
+            && (existing().status in ['draft', 'pending_review', 'under_review', 'rejected'] || canPublishUnderPolicy('requireApprovalForPlayers'))
+            && (incoming().status in ['draft', 'pending_review', 'archived'] || canPublishUnderPolicy('requireApprovalForPlayers'))
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'lineupType', 'formation', 'seasonYear', 'matchDate', 'opponent',
-              'notes', 'slots', 'status', 'updatedAt'
+              'notes', 'slots', 'confirmationStatus', 'status', 'updatedAt'
             ])
           )
         );
@@ -1131,7 +1416,7 @@ service cloud.firestore {
         && incoming().authorId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (canApproveChanges() || incoming().status in ['draft', 'pending_review']);
+        && (canPublishUnderPolicy('requireApprovalForFixtures') || incoming().status in ['draft', 'pending_review']);
       allow update: if isValidId(fixtureId)
         && (hasPermission('manageFixtures') || canApproveChanges() || hasPermission('restoreArchived'))
         && isValidFixture(incoming())
@@ -1141,18 +1426,20 @@ service cloud.firestore {
         && (
           (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
             'competitionName', 'opponent', 'venue', 'isHome', 'matchDate', 'seasonYear',
-            'matchState', 'wemaScore', 'opponentScore', 'matchReport',
-            'mediaId', 'galleryMediaIds', 'lineupId', 'status', 'updatedAt'
+            'matchState', 'matchType', 'wemaScore', 'opponentScore', 'manOfTheMatch', 'matchReport',
+            'mediaId', 'galleryMediaIds', 'lineupId', 'linkedCalendarEventId', 'reviewNotes',
+            'status', 'updatedAt'
           ]))
           || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
           || (
             hasPermission('manageFixtures')
-            && existing().status in ['draft', 'pending_review', 'rejected']
-            && incoming().status in ['draft', 'pending_review', 'archived']
+            && (existing().status in ['draft', 'pending_review', 'under_review', 'rejected'] || canPublishUnderPolicy('requireApprovalForFixtures'))
+            && (incoming().status in ['draft', 'pending_review', 'archived'] || canPublishUnderPolicy('requireApprovalForFixtures'))
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'competitionName', 'opponent', 'venue', 'isHome', 'matchDate', 'seasonYear',
-              'matchState', 'wemaScore', 'opponentScore', 'matchReport',
-              'mediaId', 'galleryMediaIds', 'lineupId', 'status', 'updatedAt'
+              'matchState', 'matchType', 'wemaScore', 'opponentScore', 'manOfTheMatch', 'matchReport',
+              'mediaId', 'galleryMediaIds', 'lineupId', 'linkedCalendarEventId',
+              'status', 'updatedAt'
             ])
           )
         );
@@ -1174,7 +1461,7 @@ service cloud.firestore {
         && incoming().authorId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (canApproveChanges() || hasPermission('publishNews') || incoming().status in ['draft', 'pending_review']);
+        && (canPublishUnderPolicy('requireApprovalForNews') || hasPermission('publishNews') || incoming().status in ['draft', 'pending_review']);
       allow update: if isValidId(articleId)
         && (hasPermission('publishNews') || hasPermission('managePages') || canApproveChanges() || hasPermission('restoreArchived'))
         && isValidNewsArticle(incoming())
@@ -1184,16 +1471,67 @@ service cloud.firestore {
         && (
           ((canApproveChanges() || hasPermission('publishNews')) && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'slug', 'category', 'excerpt', 'body', 'authorName',
-            'featured', 'mediaId', 'status', 'updatedAt'
+            'featured', 'mediaId', 'reviewNotes', 'status', 'updatedAt'
           ]))
           || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
           || (
-            hasPermission('managePages')
-            && existing().status in ['draft', 'pending_review', 'rejected']
-            && incoming().status in ['draft', 'pending_review', 'archived']
+            (hasPermission('managePages') || hasPermission('publishNews'))
+            && (existing().status in ['draft', 'pending_review', 'under_review', 'rejected'] || canPublishUnderPolicy('requireApprovalForNews'))
+            && (incoming().status in ['draft', 'pending_review', 'archived'] || canPublishUnderPolicy('requireApprovalForNews'))
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'slug', 'category', 'excerpt', 'body', 'authorName',
               'featured', 'mediaId', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 18b. Official Club Calendar Events (EAT · Africa/Nairobi)
+    // Internal visibility events are strictly blocked from public/unauthenticated reads.
+    match /calendarEvents/{eventId} {
+      allow get: if isValidId(eventId)
+        && (
+          (existing().status == 'published' && existing().visibility == 'public')
+          || isActiveAdmin()
+        );
+      allow list: if (resource.data.status == 'published' && resource.data.visibility == 'public')
+        || isActiveAdmin();
+      allow create: if isValidId(eventId)
+        && isActiveAdmin()
+        && canManageCalendarCategory(incoming().category)
+        && isValidCalendarEvent(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (canPublishUnderPolicy('requireApprovalForCalendar') || incoming().status in ['draft', 'pending_review']);
+      allow update: if isValidId(eventId)
+        && isActiveAdmin()
+        && (canManageCalendarCategory(existing().category) || canApproveChanges() || hasPermission('restoreArchived'))
+        && canManageCalendarCategory(incoming().category)
+        && isValidCalendarEvent(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (canApproveChanges() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'description', 'startAt', 'endAt',
+            'startDateKey', 'endDateKey', 'allDay', 'multiDay', 'venue',
+            'opponent', 'competitionName', 'responsibleAdminUid', 'responsibleAdminEmail', 'responsibleAdminName',
+            'mediaId', 'linkedFixtureId', 'visibility', 'status', 'reminderMinutesBefore',
+            'isCancelled', 'cancellationReason', 'reviewNotes', 'changeHistory', 'updatedAt'
+          ]))
+          || (hasPermission('restoreArchived') && existing().status == 'archived' && incoming().status in ['draft', 'published'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (
+            canManageCalendarCategory(existing().category)
+            && (existing().status in ['draft', 'pending_review', 'under_review', 'rejected'] || canPublishUnderPolicy('requireApprovalForCalendar'))
+            && (incoming().status in ['draft', 'pending_review', 'archived'] || canPublishUnderPolicy('requireApprovalForCalendar'))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'category', 'description', 'startAt', 'endAt',
+              'startDateKey', 'endDateKey', 'allDay', 'multiDay', 'venue',
+              'opponent', 'competitionName', 'responsibleAdminUid', 'responsibleAdminEmail', 'responsibleAdminName',
+              'mediaId', 'linkedFixtureId', 'visibility', 'status', 'reminderMinutesBefore',
+              'isCancelled', 'cancellationReason', 'changeHistory', 'updatedAt'
             ])
           )
         );

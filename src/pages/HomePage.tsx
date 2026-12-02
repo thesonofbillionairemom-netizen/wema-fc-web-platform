@@ -1,7 +1,8 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Calendar, MapPin, ShieldCheck, User, Users } from 'lucide-react';
+import { ArrowRight, Calendar, Clock, MapPin, ShieldCheck, User, Users } from 'lucide-react';
 import {
+  CalendarEventRecord,
   CLUB_IDENTITY,
   FixtureRecord,
   HistoryMilestoneRecord,
@@ -22,8 +23,15 @@ import {
   fetchPublishedPlayers,
   fetchPublishedTrophies,
 } from '@/src/services/contentService';
+import { fetchPublicCalendarEvents } from '@/src/services/calendarService';
 import { formatDisplayDate } from '@/src/services/firestoreUtils';
 import { formatKickoffTimeEAT } from '@/src/utils/matchTime';
+import {
+  formatEventTimeRangeEAT,
+  formatShortDayEAT,
+  getCalendarCategoryMeta,
+  getTodayDateKeyEAT,
+} from '@/src/utils/calendarUtils';
 import { ClubCrest } from '@/src/components/common/ClubCrest';
 import { LightboxModal } from '@/src/components/common/LightboxModal';
 import { ManagedImage } from '@/src/components/common/ManagedImage';
@@ -46,6 +54,7 @@ export default function HomePage() {
   const [fixturesError, setFixturesError] = useState<string | null>(null);
   const [players, setPlayers] = useState<PlayerRecord[]>([]);
   const [history, setHistory] = useState<HistoryMilestoneRecord[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEventRecord[]>([]);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
   const trophiesLimit = settings.featuredTrophiesLimit || 4;
@@ -66,7 +75,8 @@ export default function HomePage() {
         })),
       fetchPublishedPlayers().catch(() => []),
       fetchPublishedHistoryMilestones().catch(() => []),
-    ]).then(([tList, fResult, pList, hList]) => {
+      fetchPublicCalendarEvents().catch(() => []),
+    ]).then(([tList, fResult, pList, hList, calList]) => {
       if (!active) return;
       if (tList.length > 0) setTrophies(tList);
       if (fResult.ok) {
@@ -79,11 +89,19 @@ export default function HomePage() {
       setFixturesLoading(false);
       setPlayers(pList);
       setHistory(hList.slice(0, 2));
+      setCalendarEvents(
+        calList.filter((ev) => ev.status === 'published' && ev.visibility === 'public'),
+      );
     });
     return () => {
       active = false;
     };
   }, []);
+
+  const todayKeyEAT = getTodayDateKeyEAT();
+  const upcomingCalendarEvents = calendarEvents
+    .filter((ev) => !ev.isCancelled && ev.endDateKey >= todayKeyEAT)
+    .slice(0, 4);
 
   const upcomingMatches = fixtures
     .filter((f) => f.matchState === 'scheduled')
@@ -319,6 +337,66 @@ export default function HomePage() {
                   )}
                 </div>
               </div>
+            </RevealSection>
+          </section>
+        );
+
+      case 'calendar':
+        return (
+          <section key={id} className="border-b border-slate-200 bg-white py-14 sm:py-20">
+            <RevealSection className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+              <SectionHeader
+                kicker="Africa/Nairobi (EAT)"
+                title={sec.customTitle || 'Official Club Calendar'}
+                subtitle={
+                  sec.customSubtitle ||
+                  'Upcoming matches, training sessions, community activities, and official club dates in East Africa Time (EAT).'
+                }
+                actionLabel="Open Full Calendar"
+                actionTo="/calendar"
+              />
+
+              {upcomingCalendarEvents.length === 0 ? (
+                <StatusNotice
+                  kicker="Official Club Schedule"
+                  title="Upcoming Club Calendar Dates Pending"
+                  description="Published public matches, training schedules, ceremonies, and community events appear here in East Africa Time (EAT)."
+                  actionLabel="View Calendar Page"
+                  actionTo="/calendar"
+                />
+              ) : (
+                <div className="grid gap-5 md:grid-cols-2">
+                  {upcomingCalendarEvents.map((ev) => {
+                    const meta = getCalendarCategoryMeta(ev.category);
+                    return (
+                      <Link
+                        key={ev.id}
+                        to="/calendar"
+                        className="flex flex-col justify-between rounded-xl border border-slate-200 bg-[#F8FAFC] p-5 transition-colors hover:border-[#C89B3C]"
+                      >
+                        <div className="space-y-2">
+                          <span
+                            className={`inline-block rounded border px-2 py-0.5 font-sans text-[11px] font-bold ${meta.badgeClass}`}
+                          >
+                            {meta.category}
+                          </span>
+                          <h3 className="type-card-title uppercase text-[#0B162C]">{ev.title}</h3>
+                          <p className="inline-flex items-center gap-1.5 font-sans text-xs text-slate-600">
+                            <Clock className="h-3.5 w-3.5 text-[#9A7220]" aria-hidden="true" />
+                            <span>
+                              {formatShortDayEAT(ev.startDateKey)} · {formatEventTimeRangeEAT(ev)}
+                            </span>
+                          </p>
+                          <p className="flex items-center gap-1.5 font-sans text-xs text-slate-600">
+                            <MapPin className="h-3.5 w-3.5 shrink-0 text-[#9A7220]" aria-hidden="true" />
+                            <span>{ev.venue}</span>
+                          </p>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
             </RevealSection>
           </section>
         );

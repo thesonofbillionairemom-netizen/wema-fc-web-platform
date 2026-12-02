@@ -35,6 +35,7 @@ import {
   fetchServerOwnerSetupState,
   logSecurityEvent,
   PlatformOwnershipStatus,
+  recordAdminLastLogin,
   ServerOwnerSetupState,
   verifyRecentOwnerReauth,
 } from '@/src/services/rbacService';
@@ -102,6 +103,7 @@ const CONTENT_EDIT_PERMS: PermissionKey[] = [
   'manageTrophies',
   'editHistory',
   'manageFixtures',
+  'manageCalendar',
   'publishNews',
   'manageSponsors',
   'manageCommunity',
@@ -203,15 +205,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (active && accountStatus === 'active') {
             setAdminProfile(parsedProfile);
             setInactiveProfile(null);
-            logEventOncePerSession(`signin:${currentUser.uid}`, () =>
-              logSecurityEvent({
+            logEventOncePerSession(`signin:${currentUser.uid}`, async () => {
+              await recordAdminLastLogin(currentUser.uid);
+              await logSecurityEvent({
                 actorUid: currentUser.uid,
                 actorEmail: currentUser.email!,
                 eventType: 'admin_sign_in',
                 severity: 'info',
                 details: `Authenticated admin session started (${parsedProfile.role}).`,
-              }),
-            );
+              });
+            });
           } else {
             setAdminProfile(null);
             setInactiveProfile(parsedProfile);
@@ -426,7 +429,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const canPublish = isSuperAdmin || role === 'club_admin' || hasPermission('approveChanges');
   const canEditContent =
     isSuperAdmin || CONTENT_EDIT_PERMS.some((perm) => hasPermission(perm));
-  const canManageRoles = isSuperAdmin || hasPermission('manageAdmins');
+  const canManageRoles = isSuperAdmin;
 
   return (
     <AuthContext.Provider

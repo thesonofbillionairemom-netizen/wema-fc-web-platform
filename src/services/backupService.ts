@@ -9,11 +9,14 @@ export interface ArchivedRecordItem {
     | 'media'
     | 'trophies'
     | 'players'
+    | 'coaches'
+    | 'seasonArchives'
     | 'hallOfFame'
     | 'historyMilestones'
     | 'lineups'
     | 'fixtures'
-    | 'news';
+    | 'news'
+    | 'calendarEvents';
   collectionLabel: string;
   id: string;
   title: string;
@@ -28,11 +31,14 @@ const CONTENT_COLLECTIONS: {
   { name: 'media', label: 'Club Media', titleField: 'title' },
   { name: 'trophies', label: 'Trophy Cabinet', titleField: 'title' },
   { name: 'players', label: 'Squad Directory', titleField: 'fullName' },
+  { name: 'coaches', label: 'Coaches & Staff', titleField: 'fullName' },
+  { name: 'seasonArchives', label: 'Season Archives (2010+)', titleField: 'seasonYear' },
   { name: 'hallOfFame', label: 'Hall of Fame', titleField: 'fullName' },
   { name: 'historyMilestones', label: 'History Milestones', titleField: 'title' },
   { name: 'lineups', label: 'Tactical Lineups', titleField: 'title' },
   { name: 'fixtures', label: 'Fixtures & Results', titleField: 'opponent' },
   { name: 'news', label: 'Newsroom', titleField: 'title' },
+  { name: 'calendarEvents', label: 'Club Calendar', titleField: 'title' },
 ];
 
 export async function exportClubArchiveBackup(actor: {
@@ -49,11 +55,14 @@ export async function exportClubArchiveBackup(actor: {
     trophiesSnap,
     mediaSnap,
     playersSnap,
+    coachesSnap,
+    seasonArchivesSnap,
     hallOfFameSnap,
     historySnap,
     lineupsSnap,
     fixturesSnap,
     newsSnap,
+    calendarSnap,
     auditSnap,
   ] = await Promise.all([
     getDoc(doc(db, 'platformOwnership', 'owner')).catch(() => null),
@@ -64,11 +73,14 @@ export async function exportClubArchiveBackup(actor: {
     getDocs(collection(db, 'trophies')).catch(() => null),
     getDocs(collection(db, 'media')).catch(() => null),
     getDocs(collection(db, 'players')).catch(() => null),
+    getDocs(collection(db, 'coaches')).catch(() => null),
+    getDocs(collection(db, 'seasonArchives')).catch(() => null),
     getDocs(collection(db, 'hallOfFame')).catch(() => null),
     getDocs(collection(db, 'historyMilestones')).catch(() => null),
     getDocs(collection(db, 'lineups')).catch(() => null),
     getDocs(collection(db, 'fixtures')).catch(() => null),
     getDocs(collection(db, 'news')).catch(() => null),
+    getDocs(collection(db, 'calendarEvents')).catch(() => null),
     getDocs(collection(db, 'auditLogs')).catch(() => null),
   ]);
 
@@ -86,11 +98,14 @@ export async function exportClubArchiveBackup(actor: {
     trophies: mapDocs(trophiesSnap),
     media: mapDocs(mediaSnap),
     players: mapDocs(playersSnap),
+    coaches: mapDocs(coachesSnap),
+    seasonArchives: mapDocs(seasonArchivesSnap),
     hallOfFame: mapDocs(hallOfFameSnap),
     historyMilestones: mapDocs(historySnap),
     lineups: mapDocs(lineupsSnap),
     fixtures: mapDocs(fixturesSnap),
     news: mapDocs(newsSnap),
+    calendarEvents: mapDocs(calendarSnap),
     auditLogs: mapDocs(auditSnap),
   };
 
@@ -100,11 +115,14 @@ export async function exportClubArchiveBackup(actor: {
     collections.trophies.length +
     collections.media.length +
     collections.players.length +
+    collections.coaches.length +
+    collections.seasonArchives.length +
     collections.hallOfFame.length +
     collections.historyMilestones.length +
     collections.lineups.length +
     collections.fixtures.length +
     collections.news.length +
+    collections.calendarEvents.length +
     collections.auditLogs.length;
 
   const bundle = {

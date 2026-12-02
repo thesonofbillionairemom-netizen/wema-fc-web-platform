@@ -31,17 +31,53 @@ service firebase.storage {
       );
     }
 
+    function hasActiveUploadClaim() {
+      return isVerifiedAuth() && (
+        isAdminOrSuperAdmin()
+        || request.auth.token.get('role', '') in [
+          'media_manager',
+          'content_editor',
+          'team_manager',
+          'matchday_editor',
+          'custom'
+        ]
+        || request.auth.token.get('manageMedia', false) == true
+      );
+    }
+
     // 3. Approved Club Media Folders & Payload Validation
+    function isApprovedStructuredRoot(rootFolder) {
+      return rootFolder in [
+        'players',
+        'coaches',
+        'trophies',
+        'matches',
+        'news',
+        'gallery',
+        'history',
+        'sponsors',
+        'events'
+      ];
+    }
+
+    function isApprovedClubSubfolder(subFolder) {
+      return subFolder in ['logo', 'hero'];
+    }
+
     function isApprovedMediaFolder(folder) {
       return folder in [
         'branding',
         'teams',
         'players',
+        'coaches',
         'trophies',
         'history',
         'matches',
         'news',
-        'community'
+        'gallery',
+        'sponsors',
+        'community',
+        'events'
       ];
     }
 
@@ -68,52 +104,87 @@ service firebase.storage {
         && request.resource.metadata.get('visibility', 'private') in ['public', 'private'];
     }
 
-    // 4. Structured Public/Managed WEMA FC Media Paths
-    // Paths: /media/branding/, /media/teams/, /media/players/, /media/trophies/,
-    //        /media/history/, /media/matches/, /media/news/, /media/community/
+    // 4. Structured Club Identity Folders: /club/logo/{fileName} & /club/hero/{fileName}
+    match /club/{subFolder}/{fileName} {
+      allow get: if isApprovedClubSubfolder(subFolder)
+        && (isPubliclyPublishedMedia() || hasActiveUploadClaim());
+      allow list: if isApprovedClubSubfolder(subFolder) && hasActiveUploadClaim();
+      allow create: if isApprovedClubSubfolder(subFolder)
+        && hasActiveUploadClaim()
+        && isValidMediaFileName(fileName)
+        && isValidImagePayload()
+        && request.resource.metadata.uploadedBy == request.auth.uid;
+      allow update: if isApprovedClubSubfolder(subFolder)
+        && hasActiveUploadClaim()
+        && isValidMediaFileName(fileName)
+        && isValidImagePayload();
+      allow delete: if isApprovedClubSubfolder(subFolder)
+        && hasActiveUploadClaim();
+    }
+
+    // 5. Structured Domain Folders:
+    //    /players/, /coaches/, /trophies/, /matches/, /news/, /gallery/, /history/, /sponsors/, /events/
+    match /{rootFolder}/{fileName} {
+      allow get: if isApprovedStructuredRoot(rootFolder)
+        && (isPubliclyPublishedMedia() || hasActiveUploadClaim());
+      allow list: if isApprovedStructuredRoot(rootFolder) && hasActiveUploadClaim();
+      allow create: if isApprovedStructuredRoot(rootFolder)
+        && hasActiveUploadClaim()
+        && isValidMediaFileName(fileName)
+        && isValidImagePayload()
+        && request.resource.metadata.uploadedBy == request.auth.uid;
+      allow update: if isApprovedStructuredRoot(rootFolder)
+        && hasActiveUploadClaim()
+        && isValidMediaFileName(fileName)
+        && isValidImagePayload();
+      allow delete: if isApprovedStructuredRoot(rootFolder)
+        && hasActiveUploadClaim();
+    }
+
+    // 6. Legacy /media/{folder}/ Hierarchy (Preserved for backwards compatibility)
     match /media/{folder}/{fileName} {
       // Unauthenticated visitors may read ONLY published public media; unpublished/draft media is admin-only
       allow get: if isApprovedMediaFolder(folder)
-        && (isPubliclyPublishedMedia() || isAdminOrSuperAdmin());
+        && (isPubliclyPublishedMedia() || hasActiveUploadClaim());
 
       // Directory enumeration is restricted to verified administrators only
-      allow list: if isApprovedMediaFolder(folder) && isAdminOrSuperAdmin();
+      allow list: if isApprovedMediaFolder(folder) && hasActiveUploadClaim();
 
-      // Only verified admins or superadmins may upload validated image files
+      // Only verified admins may upload validated image files
       allow create: if isApprovedMediaFolder(folder)
-        && isAdminOrSuperAdmin()
+        && hasActiveUploadClaim()
         && isValidMediaFileName(fileName)
         && isValidImagePayload()
         && request.resource.metadata.uploadedBy == request.auth.uid;
 
-      // Only verified admins or superadmins may update image metadata/assets
+      // Only verified admins may update image metadata/assets
       allow update: if isApprovedMediaFolder(folder)
-        && isAdminOrSuperAdmin()
+        && hasActiveUploadClaim()
         && isValidMediaFileName(fileName)
         && isValidImagePayload();
 
-      // Only verified admins or superadmins may delete media objects
+      // Only verified admins may delete media objects
       allow delete: if isApprovedMediaFolder(folder)
-        && isAdminOrSuperAdmin();
+        && hasActiveUploadClaim();
     }
 
-    // 5. Legacy WEMA FC Media Prefix (Preserved for backwards compatibility with earlier uploads)
+    // 7. Legacy WEMA FC Media Prefix (Preserved for backwards compatibility with earlier uploads)
     match /wema-fc/media/{category}/{fileName} {
-      allow get: if isPubliclyPublishedMedia() || isAdminOrSuperAdmin();
-      allow list: if isAdminOrSuperAdmin();
-      allow create: if isAdminOrSuperAdmin()
+      allow get: if isPubliclyPublishedMedia() || hasActiveUploadClaim();
+      allow list: if hasActiveUploadClaim();
+      allow create: if hasActiveUploadClaim()
         && category.size() >= 2 && category.size() <= 80
         && category.matches('^[a-z0-9-]+$')
         && isValidMediaFileName(fileName)
         && isValidImagePayload()
         && request.resource.metadata.uploadedBy == request.auth.uid;
-      allow update: if isAdminOrSuperAdmin()
+      allow update: if hasActiveUploadClaim()
         && isValidMediaFileName(fileName)
         && isValidImagePayload();
-      allow delete: if isAdminOrSuperAdmin();
+      allow delete: if hasActiveUploadClaim();
     }
 
-    // 6. Private Administrative Documents & Archives (Never publicly readable)
+    // 8. Private Administrative Documents & Archives (Never publicly readable)
     match /admin/{allPaths=**} {
       allow read, write: if isAdminOrSuperAdmin();
     }

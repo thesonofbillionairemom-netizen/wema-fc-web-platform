@@ -10,11 +10,19 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { getDownloadURL, updateMetadata, uploadBytesResumable, UploadTask } from 'firebase/storage';
+import {
+  deleteObject,
+  getDownloadURL,
+  updateMetadata,
+  uploadBytesResumable,
+  UploadTask,
+} from 'firebase/storage';
 import { auth, db, getStorageRef, handleFirestoreError, OperationType } from '@/src/lib/firebase';
 import {
+  CalendarEventRecord,
   CLUB_IDENTITY,
   ClubSettingsRecord,
+  CoachStaffRecord,
   CropAspect,
   FixtureRecord,
   HallOfFameEntry,
@@ -25,6 +33,7 @@ import {
   NewsArticleRecord,
   PlayerRecord,
   PublicationStatus,
+  SeasonArchiveRecord,
   TrophyRecord,
 } from '@/src/types/club';
 import { logAdminAction } from '@/src/services/auditService';
@@ -42,42 +51,134 @@ export function isValidMediaUrl(value: string): boolean {
 }
 
 const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
+const EXTENSION_MIME_FALLBACK: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  avif: 'image/avif',
+};
+const MIME_TO_EXTENSION: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/avif': 'avif',
+};
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+export function inferValidatedImageMime(file: File): string | null {
+  const rawType = (file.type || '').toLowerCase().trim();
+  if (rawType === 'image/jpg') return 'image/jpeg';
+  if (rawType && ALLOWED_IMAGE_MIME.has(rawType)) return rawType;
+  if (!rawType) {
+    const ext = file.name.split('.').pop()?.toLowerCase().trim() || '';
+    return EXTENSION_MIME_FALLBACK[ext] || null;
+  }
+  return null;
+}
+
+function randomHexSuffix(bytesCount = 4): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const buf = new Uint8Array(bytesCount);
+      crypto.getRandomValues(buf);
+      return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch {
+    // Fallback below
+  }
+  return Math.random().toString(16).slice(2, 2 + bytesCount * 2).padEnd(bytesCount * 2, '0');
+}
+
+function buildUniqueStorageFilename(originalName: string, contentType: string): string {
+  const rawExt = originalName.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || '';
+  const ext =
+    rawExt === 'jpeg' || rawExt === 'jpg' || rawExt === 'png' || rawExt === 'webp' || rawExt === 'avif'
+      ? rawExt
+      : MIME_TO_EXTENSION[contentType] || 'jpg';
+  const stem = slugify(originalName.replace(/\.[^.]+$/, '')).slice(0, 60) || 'wema-fc-media';
+  return `${Date.now()}-${randomHexSuffix(4)}-${stem}.${ext}`;
+}
 
 export interface UploadController {
   promise: Promise<{ url: string; storagePath: string }>;
   cancel: () => void;
 }
 
-export type StorageMediaFolder =
-  | 'branding'
-  | 'teams'
+export type StructuredStorageFolder =
+  | 'club/logo'
+  | 'club/hero'
   | 'players'
+  | 'coaches'
   | 'trophies'
-  | 'history'
   | 'matches'
   | 'news'
-  | 'community';
+  | 'gallery'
+  | 'history'
+  | 'sponsors'
+  | 'events';
 
-export const STORAGE_FOLDER_BY_CATEGORY: Record<MediaCategory, StorageMediaFolder> = {
-  'Club identity and logo': 'branding',
-  'Sponsors and partners': 'branding',
-  'Homepage hero': 'teams',
-  'Coaching staff': 'teams',
-  'Club management': 'teams',
-  'Training sessions': 'teams',
+export const STORAGE_FOLDER_BY_CATEGORY: Record<MediaCategory, StructuredStorageFolder> = {
+  'Club identity and logo': 'club/logo',
+  'Homepage hero': 'club/hero',
   'Players and team portraits': 'players',
+  'Coaching staff': 'coaches',
+  'Club management': 'coaches',
   'Trophy cabinet': 'trophies',
-  'Historical photographs': 'history',
   'Matches and matchday photographs': 'matches',
   'Fixtures and competitions': 'matches',
   'News and announcements': 'news',
-  'Supporters and community': 'community',
-  'Other club media': 'community',
+  'Historical photographs': 'history',
+  'Sponsors and partners': 'sponsors',
+  'Training sessions': 'gallery',
+  'Supporters and community': 'gallery',
+  'Other club media': 'gallery',
 };
 
-export function resolveMediaStorageFolder(category: MediaCategory): StorageMediaFolder {
-  return STORAGE_FOLDER_BY_CATEGORY[category] ?? 'community';
+export function resolveMediaStorageFolder(
+  category: MediaCategory,
+  explicitFolder?: StructuredStorageFolder,
+): StructuredStorageFolder {
+  return explicitFolder ?? STORAGE_FOLDER_BY_CATEGORY[category] ?? 'gallery';
+}
+
+export async function authorizeStorageAction(
+  action: 'upload' | 'replace' | 'delete',
+  folder: StructuredStorageFolder,
+): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.emailVerified) {
+    throw new Error(
+      'You must sign in with a verified Google administrator account to manage club images.',
+    );
+  }
+
+  let idToken: string;
+  try {
+    idToken = await currentUser.getIdToken();
+  } catch {
+    throw new Error('Unable to obtain a verified session token. Please sign in again.');
+  }
+
+  const response = await fetch('/api/storage/authorize-action', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ action, folder }),
+  });
+
+  if (!response.ok) {
+    let reason = `Administrator storage authorization failed (HTTP ${response.status}).`;
+    try {
+      const payload = (await response.json()) as { error?: string };
+      if (payload?.error) reason = payload.error;
+    } catch {
+      // Keep default reason
+    }
+    throw new Error(reason);
+  }
 }
 
 export async function syncStorageAssetVisibility(
@@ -93,8 +194,30 @@ export async function syncStorageAssetVisibility(
       },
     });
   } catch (err) {
-    // Non-fatal if referencing an external URL or if Storage bucket activation is still pending
     console.warn('Unable to sync Storage visibility metadata:', err);
+  }
+}
+
+export async function deleteStorageFileSafely(storagePath?: string): Promise<void> {
+  if (!storagePath?.trim()) return;
+  try {
+    await deleteObject(getStorageRef(storagePath));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('storage/object-not-found')) {
+      return;
+    }
+    if (msg.includes('storage/unauthorized') || msg.includes('403')) {
+      throw new Error(
+        'Firebase Storage denied deletion of the old file. Confirm storage.rules are deployed and your administrator account has active upload claims.',
+      );
+    }
+    if (msg.includes('storage/bucket-not-found') || msg.includes('404')) {
+      throw new Error(
+        'Firebase Storage bucket is not activated yet. Enable Storage in Firebase Console -> Build -> Storage -> Get started.',
+      );
+    }
+    throw err instanceof Error ? err : new Error(msg);
   }
 }
 
@@ -104,43 +227,50 @@ export function startMediaFileUpload(
   uploadedBy: string,
   onProgress: (percent: number) => void,
   initialVisibility: 'public' | 'private' = 'private',
+  explicitFolder?: StructuredStorageFolder,
 ): UploadController {
   if (!auth.currentUser || !auth.currentUser.emailVerified) {
     return {
       promise: Promise.reject(
-        new Error('You must be signed in with a verified Google administrator account to upload media.'),
+        new Error('You must be signed in with a verified Google administrator account to upload images.'),
       ),
       cancel: () => {},
     };
   }
-  if (!ALLOWED_IMAGE_MIME.has(file.type)) {
+  const contentType = inferValidatedImageMime(file);
+  if (!contentType) {
     return {
       promise: Promise.reject(
-        new Error('Unsupported file format. Please select a JPG, PNG, WebP, or AVIF image.'),
+        new Error('Unsupported file format. Please select a JPG, JPEG, PNG, WebP, or AVIF image.'),
       ),
+      cancel: () => {},
+    };
+  }
+  if (file.size <= 0) {
+    return {
+      promise: Promise.reject(new Error('Selected file is empty. Please choose a valid photograph.')),
       cancel: () => {},
     };
   }
   if (file.size > MAX_FILE_BYTES) {
     return {
       promise: Promise.reject(
-        new Error('Image exceeds the 5 MB limit. Please optimize or compress the photograph first.'),
+        new Error('Image exceeds the 5 MB limit. Please resize or compress the image before uploading.'),
       ),
       cancel: () => {},
     };
   }
 
-  const folder = resolveMediaStorageFolder(category);
-  const ext = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-  const baseName = slugify(file.name.replace(/\.[^.]+$/, ''));
-  const storagePath = `media/${folder}/${Date.now()}-${baseName}.${ext}`;
+  const folder = resolveMediaStorageFolder(category, explicitFolder);
+  const fileName = buildUniqueStorageFilename(file.name, contentType);
+  const storagePath = `${folder}/${fileName}`;
   const storageRef = getStorageRef(storagePath);
 
   let task: UploadTask | null = null;
   const promise = new Promise<{ url: string; storagePath: string }>((resolve, reject) => {
     try {
       task = uploadBytesResumable(storageRef, file, {
-        contentType: file.type,
+        contentType,
         customMetadata: {
           uploadedBy,
           category,
@@ -166,7 +296,7 @@ export function startMediaFileUpload(
           ) {
             reject(
               new Error(
-                'Firebase Storage bucket is not activated yet. Enable Storage in Firebase Console (Build -> Storage -> Get started) and publish storage.rules, or paste a verified HTTPS image URL below.',
+                'Firebase Storage bucket is not activated yet. Open Firebase Console -> Build -> Storage -> Get started, then publish storage.rules.',
               ),
             );
             return;
@@ -174,7 +304,7 @@ export function startMediaFileUpload(
           if (msg.includes('storage/unauthorized') || msg.includes('403')) {
             reject(
               new Error(
-                'Firebase Storage rejected the upload due to security rules. Publish the rules from storage.rules in Firebase Console -> Storage -> Rules, or paste a verified HTTPS image URL below.',
+                'Firebase Storage rejected this upload. Publish storage.rules in Firebase Console -> Storage -> Rules and verify your administrator permissions.',
               ),
             );
             return;
@@ -182,7 +312,7 @@ export function startMediaFileUpload(
           if (msg.includes('storage/unknown')) {
             reject(
               new Error(
-                'Firebase Storage upload failed. Confirm Storage is enabled and storage.rules are published in Firebase Console, or paste a verified HTTPS image URL below.',
+                'Firebase Storage upload failed. Confirm Storage is enabled and storage.rules are published in Firebase Console.',
               ),
             );
             return;
@@ -227,6 +357,9 @@ function mapMediaDoc(id: string, data: Record<string, unknown>): MediaAsset {
     altText: String(data.altText ?? data.title ?? ''),
     caption: data.caption ? String(data.caption) : undefined,
     photoDate: data.photoDate ? String(data.photoDate) : undefined,
+    seasonYear: data.seasonYear ? String(data.seasonYear) : undefined,
+    competitionName: data.competitionName ? String(data.competitionName) : undefined,
+    mediaKind: data.mediaKind === 'video' ? 'video' : 'photo',
     assignedSection: data.assignedSection ? String(data.assignedSection) : undefined,
     focalX: typeof data.focalX === 'number' ? data.focalX : 50,
     focalY: typeof data.focalY === 'number' ? data.focalY : 50,
@@ -235,6 +368,7 @@ function mapMediaDoc(id: string, data: Record<string, unknown>): MediaAsset {
     minorConsentConfirmed:
       typeof data.minorConsentConfirmed === 'boolean' ? data.minorConsentConfirmed : undefined,
     consentNotes: data.consentNotes ? String(data.consentNotes) : undefined,
+    reviewNotes: data.reviewNotes ? String(data.reviewNotes) : undefined,
     status: (data.status as PublicationStatus) || 'draft',
     uploadedBy: String(data.uploadedBy ?? ''),
     displayOrder: typeof data.displayOrder === 'number' ? data.displayOrder : undefined,
@@ -291,6 +425,9 @@ export interface CreateMediaInput {
   altText: string;
   caption?: string;
   photoDate?: string;
+  seasonYear?: string;
+  competitionName?: string;
+  mediaKind?: 'photo' | 'video';
   assignedSection?: string;
   focalX: number;
   focalY: number;
@@ -311,7 +448,9 @@ export async function createMediaAsset(
   const path = 'media';
   const safeStatus: PublicationStatus = canPublish
     ? input.status
-    : input.status === 'published' || input.status === 'archived'
+    : input.status === 'published' ||
+        input.status === 'approved' ||
+        input.status === 'archived'
       ? 'pending_review'
       : input.status;
 
@@ -326,6 +465,7 @@ export async function createMediaAsset(
       cropAspect: input.cropAspect,
       consentVerified: Boolean(input.consentVerified),
       minorConsentConfirmed: Boolean(input.minorConsentConfirmed),
+      mediaKind: input.mediaKind === 'video' ? 'video' : 'photo',
       status: safeStatus,
       uploadedBy: actorUid,
       createdAt: serverTimestamp(),
@@ -336,6 +476,10 @@ export async function createMediaAsset(
     if (input.storagePath?.trim()) payload.storagePath = clampString(input.storagePath, 500);
     if (input.caption?.trim()) payload.caption = clampString(input.caption, 300);
     if (input.photoDate?.trim()) payload.photoDate = clampString(input.photoDate, 40);
+    if (input.seasonYear?.trim()) payload.seasonYear = clampString(input.seasonYear, 16);
+    if (input.competitionName?.trim()) {
+      payload.competitionName = clampString(input.competitionName, 160);
+    }
     if (input.assignedSection?.trim()) payload.assignedSection = clampString(input.assignedSection, 80);
     if (input.consentNotes?.trim()) payload.consentNotes = clampString(input.consentNotes, 300);
     if (typeof input.displayOrder === 'number' && !Number.isNaN(input.displayOrder)) {
@@ -368,7 +512,7 @@ export async function updateMediaAsset(
   actorEmail: string,
   canPublish: boolean,
   mediaId: string,
-  updates: Partial<CreateMediaInput>,
+  updates: Partial<CreateMediaInput> & { clearStoragePath?: boolean },
   existingStoragePath?: string,
 ): Promise<void> {
   const path = `media/${mediaId}`;
@@ -380,6 +524,13 @@ export async function updateMediaAsset(
     if (updates.title !== undefined) payload.title = clampString(updates.title, 160);
     if (updates.category !== undefined) payload.category = updates.category;
     if (updates.url !== undefined) payload.url = clampString(updates.url, 2000);
+    if (updates.clearStoragePath) {
+      payload.storagePath = deleteField();
+    } else if (updates.storagePath !== undefined) {
+      payload.storagePath = updates.storagePath.trim()
+        ? clampString(updates.storagePath, 500)
+        : deleteField();
+    }
     if (updates.altText !== undefined) payload.altText = clampString(updates.altText, 300);
     if (updates.focalX !== undefined) payload.focalX = Math.min(100, Math.max(0, updates.focalX));
     if (updates.focalY !== undefined) payload.focalY = Math.min(100, Math.max(0, updates.focalY));
@@ -401,6 +552,19 @@ export async function updateMediaAsset(
         ? clampString(updates.photoDate, 40)
         : deleteField();
     }
+    if (updates.seasonYear !== undefined) {
+      payload.seasonYear = updates.seasonYear.trim()
+        ? clampString(updates.seasonYear, 16)
+        : deleteField();
+    }
+    if (updates.competitionName !== undefined) {
+      payload.competitionName = updates.competitionName.trim()
+        ? clampString(updates.competitionName, 160)
+        : deleteField();
+    }
+    if (updates.mediaKind !== undefined) {
+      payload.mediaKind = updates.mediaKind === 'video' ? 'video' : 'photo';
+    }
     if (updates.consentNotes !== undefined) {
       payload.consentNotes = updates.consentNotes.trim()
         ? clampString(updates.consentNotes, 300)
@@ -417,7 +581,9 @@ export async function updateMediaAsset(
     if (updates.status !== undefined) {
       payload.status = canPublish
         ? updates.status
-        : updates.status === 'published' || updates.status === 'archived'
+        : updates.status === 'published' ||
+            updates.status === 'approved' ||
+            updates.status === 'archived'
           ? 'pending_review'
           : updates.status;
     }
@@ -555,10 +721,13 @@ export function computeMediaUsage(
     settings: ClubSettingsRecord;
     trophies: TrophyRecord[];
     players: PlayerRecord[];
+    coaches?: CoachStaffRecord[];
+    seasonArchives?: SeasonArchiveRecord[];
     hallOfFame: HallOfFameEntry[];
     history: HistoryMilestoneRecord[];
     fixtures: FixtureRecord[];
     news: NewsArticleRecord[];
+    calendarEvents?: CalendarEventRecord[];
   },
 ): MediaUsageReference[] {
   const refs: MediaUsageReference[] = [];
@@ -568,11 +737,22 @@ export function computeMediaUsage(
   if (deps.settings.logoMediaId === mediaId) {
     refs.push({ section: 'Club Crest', label: 'Official Website Navbar & Footer Logo' });
   }
+  if (deps.settings.altLogoMediaIds?.includes(mediaId)) {
+    refs.push({ section: 'Alternative Club Logos', label: 'Secondary Club Crest / Mark' });
+  }
   for (const t of deps.trophies) {
     if (t.mediaId === mediaId) refs.push({ section: 'Trophy Cabinet', label: t.title });
   }
   for (const p of deps.players) {
     if (p.mediaId === mediaId) refs.push({ section: 'Squad Profile', label: p.fullName });
+  }
+  for (const c of deps.coaches || []) {
+    if (c.mediaId === mediaId) refs.push({ section: 'Coaches & Staff', label: c.fullName });
+  }
+  for (const sa of deps.seasonArchives || []) {
+    if (sa.mediaId === mediaId || sa.galleryMediaIds?.includes(mediaId)) {
+      refs.push({ section: 'Season Archive', label: `Season ${sa.seasonYear}` });
+    }
   }
   for (const h of deps.hallOfFame) {
     if (h.mediaId === mediaId || h.galleryMediaIds?.includes(mediaId)) {
@@ -589,6 +769,9 @@ export function computeMediaUsage(
   }
   for (const n of deps.news) {
     if (n.mediaId === mediaId) refs.push({ section: 'Newsroom', label: n.title });
+  }
+  for (const ev of deps.calendarEvents || []) {
+    if (ev.mediaId === mediaId) refs.push({ section: 'Club Calendar', label: ev.title });
   }
   return refs;
 }
@@ -700,4 +883,177 @@ export async function ensureOfficialHeroRegistered(
   }
 
   return mutated;
+}
+
+export interface DirectUploadCreateParams {
+  file: File;
+  actorUid: string;
+  actorEmail: string;
+  canPublish: boolean;
+  category: MediaCategory;
+  targetFolder?: StructuredStorageFolder;
+  title?: string;
+  altText?: string;
+  caption?: string;
+  assignedSection?: string;
+  cropAspect?: CropAspect;
+  focalX?: number;
+  focalY?: number;
+  consentVerified?: boolean;
+  minorConsentConfirmed?: boolean;
+  onProgress?: (percent: number) => void;
+  onCancelReady?: (cancelFn: () => void) => void;
+}
+
+export async function uploadAndCreateMediaAsset(
+  params: DirectUploadCreateParams,
+): Promise<MediaAsset> {
+  const folder = resolveMediaStorageFolder(params.category, params.targetFolder);
+  await authorizeStorageAction('upload', folder);
+
+  const initialVisibility: 'public' | 'private' = params.canPublish ? 'public' : 'private';
+  const controller = startMediaFileUpload(
+    params.file,
+    params.category,
+    params.actorUid,
+    params.onProgress || (() => {}),
+    initialVisibility,
+    folder,
+  );
+  params.onCancelReady?.(controller.cancel);
+
+  const { url, storagePath } = await controller.promise;
+  const cleanTitle = clampString(
+    (params.title?.trim() || params.file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')).trim() ||
+      'WEMA FC Club Image',
+    160,
+  );
+  const altText = clampString(params.altText?.trim() || `${cleanTitle} — WEMA FC`, 300);
+  const status: PublicationStatus = params.canPublish ? 'published' : 'pending_review';
+  const cropAspect: CropAspect =
+    params.cropAspect ||
+    (params.category === 'Club identity and logo' || params.category === 'Sponsors and partners'
+      ? '1:1'
+      : params.category === 'Players and team portraits' ||
+          params.category === 'Coaching staff' ||
+          params.category === 'Club management'
+        ? '3:4'
+        : '4:3');
+
+  const id = await createMediaAsset(params.actorUid, params.actorEmail, params.canPublish, {
+    title: cleanTitle,
+    category: params.category,
+    storagePath,
+    url,
+    altText,
+    caption: params.caption,
+    assignedSection: params.assignedSection,
+    focalX: params.focalX ?? 50,
+    focalY: params.focalY ?? (cropAspect === '3:4' ? 28 : 50),
+    cropAspect,
+    consentVerified: params.consentVerified ?? true,
+    minorConsentConfirmed: params.minorConsentConfirmed ?? false,
+    status,
+  });
+
+  const nowIso = new Date().toISOString();
+  return {
+    id,
+    title: cleanTitle,
+    category: params.category,
+    storagePath,
+    url,
+    altText,
+    caption: params.caption,
+    assignedSection: params.assignedSection,
+    focalX: params.focalX ?? 50,
+    focalY: params.focalY ?? (cropAspect === '3:4' ? 28 : 50),
+    cropAspect,
+    consentVerified: params.consentVerified ?? true,
+    minorConsentConfirmed: params.minorConsentConfirmed ?? false,
+    status,
+    uploadedBy: params.actorUid,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+export async function uploadAndReplaceMediaAsset(params: {
+  file: File;
+  actorUid: string;
+  actorEmail: string;
+  currentMedia: MediaAsset;
+  targetFolder?: StructuredStorageFolder;
+  newAltText?: string;
+  deletePreviousStorageObject?: boolean;
+  onProgress?: (percent: number) => void;
+  onCancelReady?: (cancelFn: () => void) => void;
+}): Promise<{ url: string; storagePath: string }> {
+  const folder = resolveMediaStorageFolder(params.currentMedia.category, params.targetFolder);
+  await authorizeStorageAction('replace', folder);
+
+  const visibility: 'public' | 'private' =
+    params.currentMedia.status === 'published' ? 'public' : 'private';
+  const controller = startMediaFileUpload(
+    params.file,
+    params.currentMedia.category,
+    params.actorUid,
+    params.onProgress || (() => {}),
+    visibility,
+    folder,
+  );
+  params.onCancelReady?.(controller.cancel);
+
+  const uploaded = await controller.promise;
+  await replaceMediaAssetImage(
+    params.actorUid,
+    params.actorEmail,
+    params.currentMedia,
+    uploaded.url,
+    uploaded.storagePath,
+    params.newAltText,
+  );
+
+  if (
+    params.deletePreviousStorageObject &&
+    params.currentMedia.storagePath &&
+    params.currentMedia.storagePath !== uploaded.storagePath
+  ) {
+    await deleteStorageFileSafely(params.currentMedia.storagePath).catch(() => {});
+  }
+
+  return uploaded;
+}
+
+export async function deleteMediaAssetWithStorageCleanup(params: {
+  media: MediaAsset;
+  actorUid: string;
+  actorEmail: string;
+  canPublish: boolean;
+  deleteFromStorage?: boolean;
+}): Promise<void> {
+  const folder = resolveMediaStorageFolder(params.media.category);
+  await authorizeStorageAction('delete', folder);
+
+  if (!params.canPublish && params.media.status === 'published') {
+    throw new Error(
+      'Removing live published club media from the central archive requires Club Administrator or Super Administrator approval.',
+    );
+  }
+
+  if (params.deleteFromStorage !== false && params.media.storagePath) {
+    await deleteStorageFileSafely(params.media.storagePath);
+  }
+
+  await updateMediaAsset(
+    params.actorUid,
+    params.actorEmail,
+    params.canPublish,
+    params.media.id,
+    {
+      status: 'archived',
+      clearStoragePath: Boolean(params.deleteFromStorage !== false && params.media.storagePath),
+    },
+    params.media.storagePath,
+  );
 }

@@ -280,6 +280,7 @@ export function MediaManagerPanel({
         successCount += 1;
       }
       await onRefresh();
+      setPendingBatchFiles([]);
       setFeedback({
         type: 'ok',
         text: `Uploaded ${successCount} gallery ${successCount === 1 ? 'image' : 'images'} to "${batchCategory}".`,
@@ -1004,7 +1005,7 @@ export function MediaManagerPanel({
 
             <button
               type="submit"
-              disabled={saving || !isValidMediaUrl(url)}
+              disabled={saving || !isValidMediaUrl(url) || !!pendingPhoto}
               className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#0B162C] px-6 py-3 font-sans text-sm font-semibold text-white transition-colors hover:bg-[#132240] disabled:opacity-60"
             >
               <CheckCircle2 className="h-4 w-4 text-[#C89B3C]" aria-hidden="true" />
@@ -1298,7 +1299,7 @@ export function MediaManagerPanel({
               </button>
               <button
                 type="submit"
-                disabled={saving || !isValidMediaUrl(replacementUrl)}
+                disabled={saving || !isValidMediaUrl(replacementUrl) || !!pendingReplacementPhoto}
                 className="min-h-[44px] rounded-lg bg-[#0B162C] px-5 py-2 font-sans text-sm font-semibold text-white hover:bg-[#132240] disabled:opacity-50"
               >
                 {saving ? 'Publishing Replacement...' : 'Archive Old & Publish Replacement'}

@@ -117,10 +117,10 @@ Club crest and hero assets are in **public/**; approved media should be used ins
 2. Create a local **.env** from **.env.example**.
 3. Configure only the Firebase and server settings for an authorised development environment.
 4. Start the server with **bun run dev**.
-5. Run **bun run lint** and **bun run build**.
+5. Run **bun run typecheck** and **bun run build**.
 6. Exercise the relevant Firebase Rules tests in a configured test environment.
 
-The **lint** script currently invokes TypeScript with **--noEmit**; it is not a full ESLint run despite the presence of an ESLint configuration file. This should be considered when reporting quality checks.
+The **typecheck** script invokes TypeScript with **--noEmit**; it is not a full ESLint run despite the presence of an ESLint configuration file. This should be considered when reporting quality checks.
 
 ## 8. Deployment model
 

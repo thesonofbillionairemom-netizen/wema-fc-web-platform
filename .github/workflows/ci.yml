@@ -31,8 +31,8 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
-      - name: TypeScript validation
-        run: bun run lint
+      - name: TypeScript type-check
+        run: bun run typecheck
 
       - name: Build production frontend
         run: bun run build
